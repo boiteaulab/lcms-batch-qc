@@ -1,0 +1,1589 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LC-MS batch QC</title>
+<meta name="claude:search" content="A browser tool for quality control of a batch of Thermo Orbitrap LC-MS runs. You drop in a batch of .raw or mzML files, choose internal standards (lab defaults or your own m/z and retention-time window) and get per-run retention time, peak width, peak area and mass error, IQR outlier flags, box plots, run-order trend plots with blanks marked, overlaid EICs and total ion chromatograms, with CSV and HTML report export. Styled like an engineering datasheet with a cobalt title strip and dense plot panels.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#140c0e);--ink:light-dark(#1c1012,#f3ebe8);--mut:light-dark(#6a5558,#b9a6a4);--pale:light-dark(#f8f2ee,#24171a);--line:light-dark(#e7d9d3,#3d2a2e);--blue:light-dark(#7a0019,#b3343f);--maroon:#7a0019;--gold:#ffcc33;--acc:light-dark(#b8860b,#ffcc33);--bad:light-dark(#d6336c,#ff6b8b);--badbg:light-dark(#fff0f4,#3a1520)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;margin:0;line-height:1.1}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--maroon);color:#fff;border-bottom:5px solid var(--gold);padding:18px max(16px,calc((100vw - 1400px)/2)) 16px}
+header h1{font-size:clamp(28px,4vw,44px)}
+header .steps{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px;font-size:13px;color:#fff}
+header .steps span{display:flex;gap:6px;align-items:center}
+header .steps b{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--gold);color:var(--maroon);font-size:12px}
+</style>
+<header>
+  <h1>LC-MS batch QC</h1>
+  <div class="steps"><span><b>1</b>Drop a batch of .raw or mzML files</span><span><b>2</b>Choose internal standards</span><span><b>3</b>Run QC, review flags, export</span></div>
+</header>
+
+<style>
+.wrap{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);max-width:1400px;margin:0 auto}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}}
+aside{border-right:1px solid var(--line);padding:16px;display:grid;gap:18px;align-content:start;background:var(--pale)}
+@media(max-width:900px){aside{border-right:0;border-bottom:1px solid var(--line)}}
+aside h2{font-size:17px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+aside h2 small{font:500 12px Inter,sans-serif;color:var(--mut)}
+.drop{border:2px dashed var(--blue);border-radius:8px;padding:14px;text-align:center;background:var(--bg);margin-top:8px}
+.drop.on{background:color-mix(in srgb,var(--blue) 12%,var(--bg))}
+.drop p{margin:0 0 8px;font-size:14px;color:var(--mut)}
+.btn{min-height:40px;padding:8px 14px;border-radius:6px;border:1px solid var(--line);background:var(--bg);font-weight:600;font-size:14px}
+.btn.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn.sm{min-height:32px;padding:4px 10px;font-size:13px}
+.btn:disabled{opacity:.5;cursor:default}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.files{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:4px;max-height:360px;overflow:auto}
+.files li{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px}
+.files .nm{font-weight:600;overflow-wrap:anywhere;font-size:13px}
+.files .meta{color:var(--mut)}
+.files .err{color:var(--bad)}
+.bar{height:4px;background:var(--line);border-radius:2px;margin-top:4px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--blue);width:0}
+.x{float:right;border:0;background:none;color:var(--mut);font-size:18px;line-height:1;padding:0 2px;min-height:0}
+.hint{font-size:12px;color:var(--mut);margin:6px 0 0}
+</style>
+<div class="wrap">
+<aside>
+  <section>
+    <h2>Data files <small id="fcount"></small></h2>
+    <div class="drop" id="drop">
+      <p>Drop a whole batch here (.raw, .mzML)</p>
+      <div class="row" style="justify-content:center">
+        <label class="btn pri" for="fin" style="display:inline-grid;place-items:center">Choose files</label>
+        <input id="fin" type="file" multiple accept=".raw,.RAW,.mzML,.mzml" hidden>
+        <button class="btn" id="demo" type="button">Load synthetic demo batch</button>
+      </div>
+    </div>
+    <div class="row" style="margin-top:6px;justify-content:flex-end"><button class="btn sm" id="clear" type="button">Clear all</button></div>
+    <ul class="files" id="files"></ul>
+  </section>
+
+<style>
+.stds{display:grid;gap:6px;margin-top:8px}
+.std{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+.std .top{display:flex;gap:8px;align-items:center}
+.std .top input[type=checkbox]{width:18px;height:18px;accent-color:var(--blue);flex:none}
+.std .top input[type=text]{flex:1;font-weight:600;border:1px solid transparent;border-radius:4px;padding:3px 4px;background:transparent;font-size:14px}
+.std .top input[type=text]:hover,.std .top input[type=text]:focus{border-color:var(--line)}
+.std .tag{font-size:11px;color:var(--blue);border:1px solid var(--blue);border-radius:10px;padding:0 6px;flex:none}
+.std .grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-top:6px}
+.std .grid label{grid-column:span 2}
+.std .grid .w6{grid-column:span 6}
+.std .grid .w3{grid-column:span 3}
+.std .grid select{font-size:15px;color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:5px 4px;background:var(--bg);width:100%}
+.std .grid input[readonly]{background:var(--pale);border-color:transparent;font-weight:600}
+.std .ion{font-size:12px;color:var(--mut);margin-top:4px}
+.std .ion b{color:var(--ink);font-weight:600}
+.std .bad{color:var(--bad)}
+.std label{display:grid;gap:1px;font-size:11px;color:var(--mut)}
+.std .grid input{font-size:15px;color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:5px 6px;background:var(--bg);width:100%}
+</style>
+<style>
+.mode{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-top:8px}
+.mode button{border:0;background:var(--bg);min-height:44px;font-weight:600;font-size:15px}
+.mode button[aria-pressed=true]{background:var(--blue);color:#fff}
+</style>
+  <section>
+    <h2>Ionization mode</h2>
+    <div class="mode" role="group" aria-label="Ionization mode"><button type="button" data-pol="pos" aria-pressed="true">Positive (+)</button><button type="button" data-pol="neg" aria-pressed="false">Negative (−)</button></div>
+    <input type="hidden" id="pol" value="pos">
+  </section>
+
+  <section>
+    <h2>Internal standards <small id="stdMode">positive mode</small></h2>
+    <div class="stds" id="stds"></div>
+    <div class="row" style="margin-top:8px"><button class="btn sm" id="sadd" type="button">Add a standard</button><button class="btn sm" id="sreset" type="button">Restore lab standards</button></div>
+    <p class="hint">Lab standards are preset for each mode; tick the ones spiked into this batch, or add any compound by formula and ion type (m/z is calculated) or by m/z alone.</p>
+  </section>
+
+<style>
+.prm{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px;margin-top:8px}
+.prm label{display:grid;gap:2px;font-size:12px;color:var(--mut)}
+.prm input,.prm select{font-size:16px;color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:7px 8px;background:var(--bg);min-height:40px;width:100%}
+.prm .w2{grid-column:span 2}
+.prm .chk{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--ink)}
+.prm .chk input{width:18px;height:18px;min-height:0;accent-color:var(--blue)}
+</style>
+  <section>
+    <h2>Settings</h2>
+    <div class="prm">
+      <label class="w2">Run order<select id="ord"><option value="name">From file name (…_N.raw)</option><option value="acq">Acquisition time in the file</option><option value="load">Order files were added</option></select></label>
+      <label>Blank name contains<input id="blk" type="text" value="qH2O"></label>
+      <label>Outlier rule: IQR ×<input id="iqr" type="number" step="0.1" min="0.5" value="1.5"></label>
+      <label class="chk w2"><input id="exb" type="checkbox"> Leave blanks out of the outlier statistics</label>
+    </div>
+    <div class="row" style="margin-top:12px"><button class="btn pri" id="run" type="button" style="flex:1">Run QC</button><button class="btn" id="reset" type="button">Defaults</button></div>
+    <p class="hint" id="runinfo"></p>
+  </section>
+</aside>
+
+<style>
+main{padding:16px;display:grid;gap:16px;align-content:start}
+.empty{border:1px dashed var(--line);border-radius:8px;padding:28px;text-align:center;color:var(--mut)}
+.busy{border:1px solid var(--blue);border-radius:8px;padding:20px;background:var(--pale)}
+.busy h2{font-size:20px;margin-bottom:6px}
+.busy p{margin:0 0 10px;color:var(--mut);font-size:14px}
+.busy .bar{height:8px}
+.tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
+.tabs button{flex:none;border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:6px 10px;font-size:13px;text-align:left;min-height:44px}
+.tabs button[aria-selected=true]{border-color:var(--blue);box-shadow:inset 0 -4px 0 var(--gold)}
+.tabs b{display:block;font-weight:600}
+.tabs span{color:var(--mut);font-size:12px}
+.funnel{display:flex;flex-wrap:wrap;gap:4px;align-items:stretch;margin-top:10px}
+.funnel div{flex:1 1 140px;background:var(--pale);padding:10px 12px;border-radius:6px}
+.funnel div.bad{background:var(--gold);color:var(--maroon)}
+.funnel b{display:block;font:600 28px/1.05 "Space Grotesk",sans-serif}
+.funnel span{font-size:12px}
+section > h2{font-size:20px;margin-bottom:8px}
+.panel{border:1px solid var(--line);border-radius:8px;padding:10px 10px 6px;background:var(--bg)}
+.panel h3{font-size:14px;margin-bottom:4px}
+.panel canvas{width:100%;display:block;touch-action:pan-y;cursor:crosshair}
+.pz{position:relative}
+.pzui{display:flex;justify-content:flex-end;align-items:center;gap:6px;margin-top:2px;min-height:30px}
+.pzui .pzr{flex:1;font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pzui button{border:1px solid var(--line);background:var(--bg);border-radius:4px;font-size:12px;padding:3px 8px;min-height:28px}
+.pzui button:disabled{opacity:.4;cursor:default}
+.pzbox{position:absolute;background:rgba(255,204,51,.25);border:1px solid rgba(122,0,25,.6);pointer-events:none}
+.leg{display:flex;flex-wrap:wrap;gap:2px 4px;font-size:12px;margin-top:6px;max-height:120px;overflow:auto}
+.leg button{border:1px solid transparent;background:none;border-radius:4px;padding:1px 5px;color:var(--mut);font-size:12px;display:flex;gap:5px;align-items:center}
+.leg button i{width:14px;height:3px;border-radius:2px;flex:none}
+.leg button[aria-pressed=true]{border-color:var(--ink);color:var(--ink);font-weight:600}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media(max-width:1000px){.grid3{grid-template-columns:minmax(0,1fr)}}
+.stack{display:grid;gap:10px}
+</style>
+<main id="main">
+  <div class="empty" id="empty">
+    <h2 style="color:var(--ink);font-size:22px;margin-bottom:8px">No QC results yet</h2>
+    <p style="margin:0 auto;max-width:62ch">Add the batch's data files, tick the internal standards that were spiked in, and press <b>Run QC</b>. Or try the synthetic demo batch.</p>
+  </div>
+  <div class="busy" id="busy" hidden role="status" aria-live="polite"><h2 id="busyT">Running QC…</h2><p id="busyD"></p><div class="bar"><i id="busyB"></i></div></div>
+
+  <div id="res" hidden>
+    <div class="tabs" id="tabs" role="tablist"></div>
+    <div class="funnel" id="funnel"></div>
+    <p class="hint" id="notes"></p>
+  </div>
+
+  <section id="s-eic" hidden>
+    <h2 id="eicT">Internal standard EICs</h2>
+    <div class="panel"><canvas id="cEic" height="340"></canvas><div class="leg" id="legEic"></div></div>
+  </section>
+
+<style>
+.tbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px}
+.tbar h2{font-size:20px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;background:var(--bg);padding:6px 12px;min-height:36px;font-size:13px}
+.seg button[aria-pressed=true]{background:var(--blue);color:#fff}
+.tw{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+table.qt{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+.qt th{position:sticky;top:0;background:var(--pale);text-align:right;padding:6px 8px;font-weight:600;white-space:nowrap;cursor:pointer;user-select:none}
+.qt td{text-align:right;padding:5px 8px;border-top:1px solid var(--line);white-space:nowrap}
+.qt th:nth-child(2),.qt td:nth-child(2){text-align:left;max-width:240px;overflow:hidden;text-overflow:ellipsis}
+.qt tbody tr{cursor:pointer}
+.qt tbody tr:hover{background:var(--pale)}
+.qt tbody tr[aria-selected=true]{background:color-mix(in srgb,var(--blue) 16%,var(--bg))}
+.qt td.f{background:var(--badbg);color:var(--bad);font-weight:600}
+.qt .bl{color:var(--mut);font-style:italic}
+.flags{color:var(--bad);font-weight:600}
+</style>
+  <section id="s-tab" hidden>
+    <div class="tbar">
+      <h2 id="tabT">QC results</h2>
+      <div class="row">
+        <div class="seg" role="group"><button id="fAll" aria-pressed="true" type="button">All files</button><button id="fOut" aria-pressed="false" type="button">Flagged only</button></div>
+        <button class="btn sm" id="xCsv" type="button">Export CSV</button>
+        <button class="btn sm" id="xPdf" type="button">PDF report</button>
+        <button class="btn sm" id="xRep" type="button">HTML report</button>
+      </div>
+    </div>
+    <p class="hint" id="xmsg" style="margin:0 0 6px"></p>
+    <div class="tw"><table class="qt" id="qt"><thead></thead><tbody></tbody></table></div>
+    <p class="hint">Red cells are outside the IQR fences. Click a row, a legend entry or a point to highlight that run in every plot; click again to clear.</p>
+  </section>
+
+  <section id="s-box" hidden>
+    <h2>Distributions and outliers</h2>
+    <div class="grid3">
+      <div class="panel"><h3>Retention time</h3><canvas id="bRt" height="280"></canvas></div>
+      <div class="panel"><h3>Mass error</h3><canvas id="bPpm" height="280"></canvas></div>
+      <div class="panel"><h3>Peak area (±3σ)</h3><canvas id="bArea" height="280"></canvas></div>
+    </div>
+  </section>
+
+  <section id="s-trend" hidden>
+    <h2 id="trendT">Trends over the run order</h2>
+    <div class="stack">
+      <div class="panel"><h3>Retention time drift</h3><canvas id="tRt" height="200"></canvas></div>
+      <div class="panel"><h3>Mass accuracy</h3><canvas id="tPpm" height="200"></canvas></div>
+      <div class="panel"><h3>Peak area (signal)</h3><canvas id="tArea" height="200"></canvas></div>
+    </div>
+    <p class="hint" id="trendNote"></p>
+  </section>
+
+  <section id="s-tic" hidden>
+    <h2>Total ion chromatograms</h2>
+    <div class="panel"><canvas id="cTic" height="340"></canvas><div class="leg" id="legTic"></div></div>
+  </section>
+
+<style>
+footer{font-size:12px;color:var(--mut);border-top:1px solid var(--line);padding-top:12px}
+footer p{margin:0 0 6px;max-width:100ch}
+</style>
+  <footer>
+    <p><b>How each number is made.</b> EIC: summed MS1 centroid intensity within ±ppm of the standard's m/z, inside its RT window. Peak RT and max intensity: the EIC's highest point. FWHM: the distance between the half-maximum crossings on either side of the apex, found by walking out from the apex to the first scan below half maximum and interpolating linearly between scans (the window edge if the peak runs into it). Each side has its own σ = half width at half maximum / 1.1774, so tailing peaks get a wider right side. Peak area: trapezoid rule, in intensity·s, over the scans from apex − 3σ(left) to apex + 3σ(right). Observed m/z and mass error: the most intense centroid within ±ppm in the apex scan. Outliers: values below Q1 − k·IQR or above Q3 + k·IQR, for RT, mass error and area separately. The TIC is the summed MS1 signal of each scan.</p>
+    <p>Supported: Thermo RAW format versions 57–66 and mzML (zlib or uncompressed). Files are read in your browser and never uploaded.</p>
+  </footer>
+</main>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const css = n => { const p = css.p || (css.p = document.body.appendChild(Object.assign(document.createElement('i'), { hidden: true }))); p.style.color = `var(${n})`; return getComputedStyle(p).color; };
+const fmt = (v, d) => v == null || !isFinite(v) ? '—' : v.toFixed(d);
+const fmtI = v => v == null || !isFinite(v) ? '—' : v >= 1e9 ? (v / 1e9).toFixed(2) + 'G' : v >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(1) + 'k' : v.toFixed(0);
+const fmtB = b => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e3).toFixed(0) + ' kB';
+const colorOf = i => `hsl(${(i * 137.508) % 360},68%,${i % 2 ? 42 : 52}%)`;
+
+/* Exact masses (most abundant isotope of each element, plus D) and ion types */
+const MONO = {"Ag":106.905095,"Al":26.981541,"Ar":39.962383,"As":74.921596,"Au":196.96656,"B":11.009305,"Ba":137.905236,"Be":9.012183,"Bi":208.980388,"Br":78.9183371,"C":12.0,"Ca":39.962591,"Cd":113.903361,"Ce":139.905442,"Cl":34.96885268,"Co":58.933195,"Cr":51.94051,"Cs":132.905433,"Cu":62.929599,"D":2.01410178,"Dy":163.929183,"Er":165.930305,"Eu":152.921243,"F":18.99840322,"Fe":55.934939,"Ga":68.925581,"Gd":157.924111,"Ge":73.921179,"H":1.00782503,"He":4.002603,"Hf":179.946561,"Hg":201.970632,"Ho":164.930332,"I":126.904473,"In":114.903875,"Ir":192.962942,"K":38.96370668,"Kr":83.911506,"La":138.906355,"Li":7.016005,"Lu":174.940785,"Mg":23.985045,"Mn":54.938046,"Mo":97.905405,"N":14.003074,"Na":22.98976928,"Nb":92.906378,"Nd":141.907731,"Ne":19.992439,"Ni":57.935347,"O":15.99491462,"Os":191.961487,"P":30.97376163,"Pb":207.976641,"Pd":105.903475,"Pr":140.907657,"Pt":194.964785,"Rb":84.9118,"Re":186.955765,"Rh":102.905503,"Ru":101.904348,"S":31.972071,"Sb":120.903824,"Sc":44.955914,"Se":79.916521,"Si":27.976928,"Sm":151.919741,"Sn":119.902199,"Sr":87.905625,"Ta":180.948014,"Tb":158.92535,"Te":129.906229,"Th":232.038054,"Ti":47.947947,"Tl":204.97441,"Tm":168.934225,"U":238.050786,"V":50.943963,"W":183.950953,"Xe":131.904148,"Y":88.905856,"Yb":173.938873,"Zn":63.929145,"Zr":89.904708};
+const E = 0.00054857990946, PROT = 1.00727646688;
+const IONS = {
+  pos: { '[M+H]+': [PROT, 1], '[M+2H]2+': [2 * PROT, 2], '[M]+': [-E, 1] },
+  neg: { '[M-H]-': [-PROT, 1], '[M-2H]2-': [-2 * PROT, 2], '[M]-': [E, 1] },
+};
+function formulaMass(f) {   // e.g. C10H14D2N2O3S, C63H88CoN14O14P, Ca(NO3)2
+  const t = f.replace(/\s+/g, '').match(/[A-Z][a-z]?|\d+|\(|\)|./g) || [], st = [0];
+  if (!t.length) return null;
+  for (let i = 0; i < t.length; i++) {
+    const k = t[i];
+    if (k === '(') { st.push(0); continue; }
+    const n = /^\d+$/.test(t[i + 1] || '') ? +t[++i] : 1;
+    if (k === ')') { if (st.length < 2) return null; const v = st.pop(); st[st.length - 1] += v * n; continue; }
+    if (!(k in MONO)) return null;
+    st[st.length - 1] += MONO[k] * n;
+  }
+  return st.length === 1 ? st[0] : null;
+}
+function stdMz(s) {
+  if (s.formula && s.formula.trim()) { const M = formulaMass(s.formula), a = (IONS[s.pol] || {})[s.ion]; return M && a ? (M + a[0]) / a[1] : NaN; }
+  return +s.mz;
+}
+const ionLabel = s => s.formula && s.formula.trim() ? s.ion : '';
+
+/* Lab standards, per ionization mode (positive from the lab's Thermo_QC notebook) */
+const LAB = [
+  { pol: 'pos', name: 'D2-biotin', formula: 'C10H14D2N2O3S', ion: '[M+H]+', ppm: 5, t0: 5, t1: 8, on: true, lab: true },
+  { pol: 'pos', name: 'Vitamin B12 (cyanocobalamin)', formula: 'C63H88CoN14O14P', ion: '[M+2H]2+', ppm: 5, t0: 5, t1: 8, on: false, lab: true },
+  { pol: 'neg', name: 'D2-biotin', formula: 'C10H14D2N2O3S', ion: '[M-H]-', ppm: 5, t0: 5, t1: 8, on: true, lab: true },
+  { pol: 'neg', name: 'Vitamin B12 (cyanocobalamin)', formula: 'C63H88CoN14O14P', ion: '[M-H]-', ppm: 5, t0: 5, t1: 8, on: false, lab: true },
+];
+const DEF = { ord: 'name', blk: 'qH2O', iqr: 1.5, pol: 'pos', exb: false };
+
+/* ---------------- state ---------------- */
+let files = [], stds = [], R = null, cur = 0, hi = null, onlyOut = false, sortKey = 'ro', sortDir = 1, uid = 0, running = false;
+const snap = () => ({ ver: 2, set: readSet(true), stds });
+const save = () => { try { localStorage.setItem('qc-state2', JSON.stringify(snap())); } catch (e) {} };
+
+/* ---------------- worker pool ---------------- */
+function mkWorker() {
+  const src = document.getElementById('wsrc');
+  const w = src ? new Worker(URL.createObjectURL(new Blob([src.textContent], { type: 'text/javascript' }))) : new Worker('worker.js'), pend = new Map(); let n = 0;
+  w.onmessage = e => { const p = pend.get(e.data.id); if (!p) return; if ('progress' in e.data) { p.prog && p.prog(e.data.progress); return; } pend.delete(e.data.id); e.data.err ? p.rej(new Error(e.data.err)) : p.res(e.data.ok); };
+  w.onerror = e => { for (const p of pend.values()) p.rej(new Error(e.message || 'Worker failed to start')); pend.clear(); };
+  return { w, call(cmd, data, prog) { const id = ++n; return new Promise((res, rej) => { pend.set(id, { res, rej, prog }); w.postMessage({ id, cmd, ...data }); }); } };
+}
+let pool = [];
+const poolSize = () => Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
+
+/* ---------------- files ---------------- */
+function addFiles(list) {
+  for (const f of list) {
+    if (files.some(x => x.file && x.file.name === f.name && x.file.size === f.size)) continue;
+    files.push({ id: ++uid, file: f, name: f.name, size: f.size, status: 'new', prog: 0 });
+  }
+  drawFiles(); save();
+}
+const DEMO_NAMES = ['qH2O_1', '1uM_D2B7_2', 'S01_3', 'S02_4', 'S04_5', 'S03_6', 'S05_7', 'S07_8', 'S06_9', 'pooled_P1', 'S08_10', 'S09_11', 'S11_12', 'S10_13', 'S12_14', 'pooled_P2', '1uM_D2B7_15', 'qH2O_16'];
+function addDemo() {
+  files = files.filter(f => !f.demo);
+  DEMO_NAMES.forEach((n, k) => files.push({ id: ++uid, demo: { k, name: 'DEMO_C18_POS_' + n }, name: `DEMO_C18_POS_${n}.raw`, size: 0, status: 'new', prog: 0 }));
+  drawFiles();
+}
+function drawFiles() {
+  $('fcount').textContent = files.length ? `${files.length} file${files.length > 1 ? 's' : ''}` : '';
+  $('files').innerHTML = files.map(F => {
+    const i = F.info, meta = F.status === 'new' ? 'Ready — read when QC runs' : F.status === 'queued' ? 'Waiting…' : F.status === 'reading' ? `<span>Reading… ${Math.round(F.prog * 100)}%</span>` :
+      F.status === 'error' ? `<span class="err">${esc(F.err)}</span>` : `${esc(i.kind)} · ${i.nMS1.toLocaleString()} MS1 scans · ${(i.ms / 1000).toFixed(1)} s` + (i.note ? ` · <span class="err">${esc(i.note)}</span>` : '');
+    return `<li data-fid="${F.id}"><button class="x" data-rm="${F.id}" aria-label="Remove ${esc(F.name)}" type="button" ${running ? 'disabled' : ''}>×</button><div class="nm">${esc(F.name)}</div><div class="meta">${F.demo ? '<i>Synthetic, not real data</i> · ' : fmtB(F.size) + ' · '}${meta}</div>` +
+      (F.status === 'reading' ? `<div class="bar"><i style="width:${F.prog * 100}%"></i></div>` : '') + '</li>';
+  }).join('');
+  $('run').disabled = running || !files.length;
+}
+$('files').addEventListener('click', e => { const id = e.target.dataset.rm; if (!id || running) return; files = files.filter(f => f.id != id); drawFiles(); });
+$('clear').addEventListener('click', () => { if (running) return; files = []; drawFiles(); });
+$('fin').addEventListener('change', e => { addFiles([...e.target.files]); e.target.value = ''; });
+$('demo').addEventListener('click', addDemo);
+const dz = $('drop');
+for (const ev of ['dragenter', 'dragover']) dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('on'); });
+for (const ev of ['dragleave', 'drop']) dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('on'); });
+dz.addEventListener('drop', e => addFiles([...e.dataTransfer.files].filter(f => /\.(raw|mzml)$/i.test(f.name))));
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => { e.preventDefault(); if (!dz.contains(e.target)) addFiles([...e.dataTransfer.files].filter(f => /\.(raw|mzml)$/i.test(f.name))); });
+
+/* ---------------- standards ---------------- */
+const polNow = () => $('pol').value === 'neg' ? 'neg' : 'pos';
+function drawStds() {
+  const p = polNow();
+  $('stdMode').textContent = p === 'pos' ? 'positive mode' : 'negative mode';
+  for (const b of document.querySelectorAll('.mode button')) b.setAttribute('aria-pressed', b.dataset.pol === p);
+  $('stds').innerHTML = stds.map((s, i) => {
+    if (s.pol !== p) return '';
+    const hasF = !!(s.formula && s.formula.trim()), mz = stdMz(s);
+    return `<div class="std"><div class="top"><input type="checkbox" data-on="${i}" ${s.on ? 'checked' : ''} aria-label="Use ${esc(s.name)}">
+    <input type="text" data-k="${i},name" value="${esc(s.name)}" aria-label="Standard name">${s.lab ? '<span class="tag">Lab</span>' : `<button class="x" data-del="${i}" type="button" aria-label="Remove ${esc(s.name)}">×</button>`}</div>
+    <div class="grid"><label class="w6">Formula (neutral)<input type="text" data-k="${i},formula" value="${esc(s.formula || '')}" placeholder="e.g. C10H16N2O3S" spellcheck="false"></label>
+    <label class="w3">Ion<select data-k="${i},ion">${Object.keys(IONS[p]).map(k => `<option ${k === s.ion ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+    <label class="w3">m/z<input type="number" step="0.0001" data-k="${i},mz" value="${hasF ? (isFinite(mz) ? mz.toFixed(4) : '') : (s.mz || '')}" ${hasF ? 'readonly tabindex="-1"' : ''} aria-label="m/z${hasF ? ' (calculated)' : ''}"></label>
+    <label>± ppm<input type="number" step="0.5" min="0" data-k="${i},ppm" value="${s.ppm}"></label><label>RT from<input type="number" step="0.1" data-k="${i},t0" value="${s.t0}"></label><label>RT to<input type="number" step="0.1" data-k="${i},t1" value="${s.t1}"></label></div>
+    <div class="ion">${ionLine(s)}</div></div>`;
+  }).join('') || '<p class="hint">No standards for this mode yet.</p>';
+}
+function ionLine(s) {
+  const hasF = !!(s.formula && s.formula.trim()), mz = stdMz(s);
+  if (hasF && !isFinite(mz)) return '<span class="bad">Formula not recognised. Use element symbols with counts, e.g. C10H14D2N2O3S (D = deuterium).</span>';
+  return hasF ? `<b>${esc(s.formula.trim())} ${esc(s.ion)}</b> → m/z ${mz.toFixed(5)}` : 'm/z entered directly. Add a formula to calculate it from an ion type.';
+}
+function stdEdit(e) {
+  const d = e.target.dataset;
+  if (d.on) stds[+d.on].on = e.target.checked;
+  else if (d.k) {
+    const [i, k] = d.k.split(','), s2 = stds[+i];
+    s2[k] = k === 'name' || k === 'formula' || k === 'ion' ? e.target.value : +e.target.value;
+    if (k === 'formula' || k === 'ion') {
+      const card = e.target.closest('.std'), mzIn = card.querySelector('[data-k$=",mz"]'), hasF = !!(s2.formula && s2.formula.trim()), mz = stdMz(s2);
+      if (hasF) { mzIn.readOnly = true; mzIn.tabIndex = -1; mzIn.value = isFinite(mz) ? mz.toFixed(4) : ''; } else { mzIn.readOnly = false; mzIn.removeAttribute('tabindex'); mzIn.value = s2.mz || ''; }
+      card.querySelector('.ion').innerHTML = ionLine(s2);
+    }
+  }
+  save();
+}
+$('stds').addEventListener('input', stdEdit);
+$('stds').addEventListener('change', e => { if (e.target.tagName === 'SELECT') stdEdit(e); });
+$('stds').addEventListener('click', e => { const i = e.target.dataset.del; if (i == null) return; stds.splice(+i, 1); drawStds(); save(); });
+$('sadd').addEventListener('click', () => {
+  const p = polNow(); stds.push({ pol: p, name: 'New standard', formula: '', ion: p === 'pos' ? '[M+H]+' : '[M-H]-', mz: 0, ppm: 5, t0: 0, t1: 30, on: true, lab: false });
+  drawStds(); save(); const t = $('stds').querySelectorAll('.top input[type=text]'); t[t.length - 1].select();
+});
+$('sreset').addEventListener('click', () => { const p = polNow(); stds = stds.filter(s => !(s.lab && s.pol === p)); stds = LAB.filter(s => s.pol === p).map(s => ({ ...s })).concat(stds); drawStds(); save(); });
+for (const b of document.querySelectorAll('.mode button')) b.addEventListener('click', () => { if (running) return; $('pol').value = b.dataset.pol; drawStds(); save(); });
+
+/* ---------------- settings ---------------- */
+function readSet(raw) {
+  const o = { ord: $('ord').value, blk: $('blk').value, iqr: raw ? $('iqr').value : +$('iqr').value, pol: $('pol').value, exb: $('exb').checked };
+  return o;
+}
+function setSet(o) { for (const k in DEF) { const el = $(k); if (!el || o[k] == null) continue; if (el.type === 'checkbox') el.checked = !!o[k]; else el.value = o[k]; } }
+for (const k of Object.keys(DEF)) $(k).addEventListener('change', () => { save(); if (R && k !== 'pol') { R.set = readSet(); analyse(); drawAll(); } });
+$('reset').addEventListener('click', () => { setSet(DEF); save(); if (R) { R.set = readSet(); analyse(); drawAll(); } });
+
+/* ---------------- run ---------------- */
+function busy(t, d, f) { $('busyT').textContent = t; $('busyD').textContent = d || ''; $('busyB').style.width = Math.round((f || 0) * 100) + '%'; }
+function lockUi(on) {
+  running = on;
+  for (const el of document.querySelectorAll('aside input, aside select, aside button, #xCsv, #xRep, #xPdf')) {
+    if (on) { el.dataset.wasDis = el.disabled ? '1' : ''; el.disabled = true; } else { el.disabled = el.dataset.wasDis === '1'; delete el.dataset.wasDis; }
+  }
+  drawFiles();
+}
+$('run').addEventListener('click', async () => {
+  if (running) return;
+  const act = stds.filter(s => s.pol === polNow() && s.on && stdMz(s) > 0 && s.ppm > 0 && s.t1 > s.t0);
+  if (!act.length) { $('runinfo').textContent = `Tick at least one ${polNow() === 'pos' ? 'positive' : 'negative'}-mode standard with a valid formula or m/z, a ppm tolerance and an RT window.`; return; }
+  if (!files.length) return;
+  lockUi(true); R = null; hi = null;
+  for (const id of ['empty', 'res', 's-eic', 's-tab', 's-box', 's-trend', 's-tic']) $(id).hidden = true;
+  $('busy').hidden = false; $('runinfo').textContent = '';
+  const set = readSet(), t = performance.now();
+  const std = act.map(s => ({ name: s.name, formula: (s.formula || '').trim(), ion: ionLabel(s), mz: stdMz(s), ppm: s.ppm, t0: s.t0, t1: s.t1 }));
+  files.forEach(F => { F.status = 'queued'; F.prog = 0; F.out = null; F.err = null; });
+  drawFiles();
+  while (pool.length < poolSize()) pool.push(mkWorker());
+  let done = 0, next = 0;
+  const upd = () => busy('Reading files and measuring standards…', `${done} of ${files.length} files done · ${pool.length} files at a time`, (done + files.filter(f => f.status === 'reading').reduce((s, f) => s + f.prog, 0)) / files.length);
+  upd();
+  await Promise.all(pool.map(async wk => {
+    while (next < files.length) {
+      const F = files[next++]; F.status = 'reading'; drawFiles();
+      try {
+        F.out = await wk.call('qcfile', { file: F.file, demoQc: F.demo, standards: std, polarity: set.pol }, p => { F.prog = p; const li = document.querySelector(`[data-fid="${F.id}"]`); if (li) { const b = li.querySelector('.bar i'); if (b) b.style.width = p * 100 + '%'; } upd(); });
+        F.info = F.out.info; F.status = 'done';
+      } catch (e) { F.status = 'error'; F.err = e.message; }
+      done++; upd(); drawFiles();
+    }
+  }));
+  busy('Computing statistics…', '', 1);
+  R = { std, set, files: files.filter(f => f.status === 'done') }; runKey++;
+  cur = 0; sortKey = 'ro'; sortDir = 1; onlyOut = false;
+  analyse();
+  $('busy').hidden = true; lockUi(false);
+  const nErr = files.filter(f => f.status === 'error').length;
+  $('runinfo').textContent = `${R.files.length} files × ${std.length} standard${std.length > 1 ? 's' : ''} in ${((performance.now() - t) / 1000).toFixed(1)} s.` + (nErr ? ` ${nErr} file${nErr > 1 ? 's' : ''} could not be read.` : '');
+  drawAll();
+});
+
+/* ---------------- statistics ---------------- */
+function q7(sorted, p) { const h = (sorted.length - 1) * p, lo = Math.floor(h); return sorted[lo] + (h - lo) * ((sorted[Math.min(lo + 1, sorted.length - 1)] ?? sorted[lo]) - sorted[lo]); }  // pandas default (linear)
+function fences(vals, k) {
+  const v = vals.filter(x => x != null && isFinite(x)).sort((a, b) => a - b);
+  if (!v.length) return null;
+  const q1 = q7(v, 0.25), q3 = q7(v, 0.75), iqr = q3 - q1, lo = q1 - k * iqr, hi2 = q3 + k * iqr;
+  const inr = v.filter(x => x >= lo && x <= hi2);
+  return { q1, q3, med: q7(v, 0.5), lo, hi: hi2, wlo: inr.length ? inr[0] : q1, whi: inr.length ? inr[inr.length - 1] : q3 };
+}
+const runNo = name => { const m = name.match(/_(\d+)\.(raw|mzml)$/i); return m ? +m[1] : null; };
+function analyse() {
+  const set = R.set, bre = set.blk.trim() ? new RegExp(set.blk.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') : null;
+  const fs = R.files;
+  let order;
+  if (set.ord === 'name') order = fs.map(F => runNo(F.name));
+  else if (set.ord === 'acq') { const idx = fs.map((F, i) => i).sort((a, b) => (fs[a].info.acq ?? Infinity) - (fs[b].info.acq ?? Infinity) || a - b); order = new Array(fs.length); idx.forEach((i, r) => order[i] = fs[i].info.acq == null ? null : r + 1); }
+  else order = fs.map(F => files.indexOf(F) + 1);
+  fs.forEach((F, i) => { F.ro = order[i]; F.blank = bre ? bre.test(F.name) : false; F.color = colorOf(i); });
+  R.per = R.std.map((s, si) => {
+    const rows = fs.map(F => { const r = F.out.res[si]; return { F, r, area: r.maxI > 0 ? r.area : 0, flags: {} }; });
+    const use = rows.filter(x => !(set.exb && x.F.blank));
+    const fz = { rt: fences(use.map(x => x.r.peakRt), set.iqr), ppm: fences(use.map(x => x.r.ppm), set.iqr), area: fences(use.map(x => x.area), set.iqr) };
+    for (const x of rows) {
+      const v = { rt: x.r.peakRt, ppm: x.r.ppm, area: x.area };
+      for (const k of ['rt', 'ppm', 'area']) x.flags[k] = !!(fz[k] && v[k] != null && isFinite(v[k]) && (v[k] < fz[k].lo || v[k] > fz[k].hi) && !(set.exb && x.F.blank));
+      x.any = x.flags.rt || x.flags.ppm || x.flags.area;
+    }
+    return { s, rows, fz };
+  });
+}
+
+/* ---------------- drawing ---------------- */
+function drawAll() {
+  const has = !!R && R.files.length > 0;
+  $('empty').hidden = has;
+  for (const id of ['res', 's-eic', 's-tab', 's-box', 's-trend', 's-tic']) $(id).hidden = !has;
+  if (!has) { if (R) $('empty').querySelector('p').textContent = 'None of the files could be read; see the file list for the reasons.'; return; }
+  $('tabs').innerHTML = R.per.map((p, i) => `<button role="tab" type="button" aria-selected="${i === cur}" data-std="${i}"><b>${esc(p.s.name)} ${esc(p.s.ion)}</b><span>m/z ${p.s.mz.toFixed(4)} · ${p.rows.filter(x => x.any).length} flagged</span></button>`).join('');
+  drawSummary(); drawEic(); drawTable(); drawBoxes(); drawTrends(); drawTic();
+}
+$('tabs').addEventListener('click', e => { const b = e.target.closest('[data-std]'); if (!b) return; cur = +b.dataset.std; drawAll(); });
+
+function drawSummary() {
+  const P = R.per[cur], rows = P.rows, samp = rows.filter(x => !x.F.blank), det = samp.filter(x => x.r.maxI > 0);
+  const med = a => { const v = a.filter(x => x != null && isFinite(x)).sort((p, q) => p - q); return v.length ? q7(v, 0.5) : NaN; };
+  const sd = a => { const v = a.filter(x => x != null && isFinite(x)); if (v.length < 2) return NaN; const m = v.reduce((s, x) => s + x, 0) / v.length; return Math.sqrt(v.reduce((s, x) => s + (x - m) ** 2, 0) / (v.length - 1)); };
+  const ar = det.map(x => x.area), am = ar.reduce((s, x) => s + x, 0) / (ar.length || 1), rsd = sd(ar) / am * 100;
+  const nf = rows.filter(x => x.any).length;
+  $('funnel').innerHTML = `<div><b>${rows.length}</b><span>runs analysed (${rows.filter(x => x.F.blank).length} blank)</span></div>` +
+    `<div><b>${det.length}/${samp.length}</b><span>non-blank runs with the standard detected</span></div>` +
+    `<div class="${nf ? 'bad' : ''}"><b>${nf}</b><span>runs flagged as outliers (IQR × ${R.set.iqr})</span></div>` +
+    `<div><b>${fmt(med(det.map(x => x.r.peakRt)), 3)}</b><span>median RT, min (SD ${fmt(sd(det.map(x => x.r.peakRt)), 3)})</span></div>` +
+    `<div><b>${fmt(med(det.map(x => x.r.ppm)), 2)}</b><span>median mass error, ppm</span></div>` +
+    `<div><b>${fmt(rsd, 0)}%</b><span>peak area RSD (non-blank runs)</span></div>`;
+  const noOrd = R.files.filter(F => F.ro == null);
+  $('notes').textContent = `${R.set.pol === 'neg' ? 'Negative' : 'Positive'} mode. Target ${P.s.formula ? P.s.formula + ' ' + P.s.ion + ', ' : ''}m/z ${P.s.mz.toFixed(5)} ± ${P.s.ppm} ppm, RT ${P.s.t0}–${P.s.t1} min. Blanks: file names containing “${R.set.blk}”${R.set.exb ? ' (left out of the outlier statistics)' : ' (included in the outlier statistics, as in the lab notebook)'}.`;
+}
+
+function setHi(id) { hi = hi === id ? null : id; drawAll(); }
+function legend(el) {
+  el.innerHTML = R.files.map(F => `<button type="button" data-hi="${F.id}" aria-pressed="${hi === F.id}"><i style="background:${F.color}"></i>${esc(F.name.replace(/\.(raw|mzml)$/i, ''))}</button>`).join('');
+}
+for (const id of ['legEic', 'legTic']) $(id).addEventListener('click', e => { const b = e.target.closest('[data-hi]'); if (b) setHi(+b.dataset.hi); });
+const lb = (a, x) => { let lo = 0, h = a.length; while (lo < h) { const m = (lo + h) >> 1; if (a[m] < x) lo = m + 1; else h = m; } return lo; };
+function nearestTrace(list, xv, yv, g) {   // list: [{F, x, y}] → closest trace to the cursor, in screen units
+  let best = null, bd = Infinity;
+  for (const t of list) {
+    const i = Math.min(t.x.length - 1, lb(t.x, xv)); if (i < 0 || !t.x.length) continue;
+    for (const j of [i - 1, i]) { if (j < 0) continue; const d = Math.abs(t.y[j] - yv) / ((g.y1 - g.y0) || 1) + Math.abs(t.x[j] - xv) / ((g.x1 - g.x0) || 1); if (d < bd) { bd = d; best = { t, j }; } }
+  }
+  return best;
+}
+function lineSeries(list) {
+  return list.map(t => ({ type: 'line', x: t.x, y: t.y, color: t.F.color, w: hi === t.F.id ? 2.6 : 1.2, alpha: hi == null || hi === t.F.id ? 0.9 : 0.15 }))
+    .sort((a, b) => (a.w > b.w) - (b.w > a.w));
+}
+function drawEic() {
+  const P = R.per[cur], list = P.rows.map(x => ({ F: x.F, x: x.r.rt, y: x.r.it }));
+  $('eicT').textContent = `${P.s.name} ${P.s.ion} EICs (m/z ${P.s.mz.toFixed(4)} ± ${P.s.ppm} ppm)`;
+  plotK($('cEic'), { series: lineSeries(list), x: [P.s.t0, P.s.t1], xl: 'Retention time (min)', yl: 'Intensity', y0: true,
+    hover: (xv, yv, g) => { const b = nearestTrace(list, xv, yv, g); return b ? `${b.t.F.name} · ${b.t.x[b.j].toFixed(3)} min · ${fmtI(b.t.y[b.j])}` : ''; },
+    click: (xv, yv, g) => { const b = nearestTrace(list, xv, yv, g); if (b) setHi(b.t.F.id); } });
+  legend($('legEic'));
+}
+function drawTic() {
+  const list = R.files.map(F => ({ F, x: F.out.rt, y: F.out.tic }));
+  let x0 = Infinity, x1 = -Infinity; for (const t of list) if (t.x.length) { x0 = Math.min(x0, t.x[0]); x1 = Math.max(x1, t.x[t.x.length - 1]); }
+  plotK($('cTic'), { series: lineSeries(list), x: [x0, x1], xl: 'Retention time (min)', yl: 'Total ion current (MS1)', y0: true,
+    hover: (xv, yv, g) => { const b = nearestTrace(list, xv, yv, g); return b ? `${b.t.F.name} · ${b.t.x[b.j].toFixed(2)} min · ${fmtI(b.t.y[b.j])}` : ''; },
+    click: (xv, yv, g) => { const b = nearestTrace(list, xv, yv, g); if (b) setHi(b.t.F.id); } });
+  legend($('legTic'));
+}
+const METRICS = [
+  { k: 'rt', fit: true, box: 'bRt', tr: 'tRt', yl: 'RT (min)', v: x => x.r.peakRt, col: 'rgba(116,192,252,.5)', f: v => v.toFixed(3) + ' min' },
+  { k: 'ppm', fit: true, box: 'bPpm', tr: 'tPpm', yl: 'Mass error (ppm)', v: x => x.r.ppm, col: 'rgba(105,219,124,.45)', f: v => v.toFixed(2) + ' ppm', zero: true },
+  { k: 'area', box: 'bArea', tr: 'tArea', yl: 'Peak area (±3σ)', v: x => x.area, col: 'rgba(255,135,135,.45)', f: v => fmtI(v) },
+];
+let EXPORT = false;   // while exporting, plots use print colours whatever the page theme
+function pointColor(x, k) { return EXPORT ? (x.flags[k] ? '#d6336c' : '#1c1012') : x.flags[k] ? css('--bad') : hi === x.F.id ? css('--blue') : css('--ink'); }
+function drawBoxes() {
+  const P = R.per[cur];
+  for (const M of METRICS) {
+    const fz = P.fz[M.k], rows = P.rows.filter(x => M.v(x) != null && isFinite(M.v(x)));
+    const jit = rows.map((x, i) => 0.5 + (((i * 0.6180339887) % 1) - 0.5) * 0.36);
+    plotK($(M.box), { fit: M.fit, x: [0, 1], noX: true, xl: '', yl: M.yl, series: [
+      fz ? { type: 'box', x: 0.5, w: 0.5, st: { q1: fz.q1, q3: fz.q3, med: fz.med, lo: fz.wlo, hi: fz.whi }, color: M.col } : null,
+      { type: 'pts', x: jit, y: rows.map(M.v), cols: rows.map(x => pointColor(x, M.k)), ring: rows.map(x => x.F.blank), r: rows.map ? 3.4 : 3 }].filter(Boolean),
+      hl: M.zero ? [{ y: 0, color: 'rgba(214,51,108,.7)' }] : null,
+      hover: (xv, yv, g) => { let b = null, bd = Infinity; rows.forEach((x, i) => { const d = Math.abs(jit[i] - xv) / (g.x1 - g.x0) + Math.abs(M.v(x) - yv) / ((g.y1 - g.y0) || 1); if (d < bd) { bd = d; b = x; } }); return b ? `${b.F.name} · ${M.f(M.v(b))}${b.flags[M.k] ? ' · outlier' : ''}` : ''; },
+      click: (xv, yv, g) => { let b = null, bd = Infinity; rows.forEach((x, i) => { const d = Math.abs(jit[i] - xv) / (g.x1 - g.x0) + Math.abs(M.v(x) - yv) / ((g.y1 - g.y0) || 1); if (d < bd) { bd = d; b = x; } }); if (b) setHi(b.F.id); } });
+  }
+}
+function drawTrends() {
+  const P = R.per[cur], rows = P.rows.filter(x => x.F.ro != null).sort((a, b) => a.F.ro - b.F.ro), miss = P.rows.length - rows.length;
+  const xs = rows.map(x => x.F.ro), x0 = Math.min(...xs, 0), x1 = Math.max(...xs, 1), pad = Math.max(1, (x1 - x0) * 0.03);
+  const blanks = rows.filter(x => x.F.blank).map(x => x.F.ro);
+  const lab = { name: 'Sequence run order (injection number from file name)', acq: 'Injection order (by acquisition time)', load: 'File order' }[R.set.ord];
+  for (const M of METRICS) {
+    plotK($(M.tr), { fit: M.fit, link: 'run', x: [x0 - pad, x1 + pad], xl: lab, yl: M.yl, vg: blanks, hl: M.zero ? [{ y: 0, color: 'rgba(214,51,108,.7)' }] : null, series: [
+      { type: 'line', x: xs, y: rows.map(M.v), color: 'rgba(110,120,150,.6)', w: 1.2 },
+      { type: 'pts', x: xs, y: rows.map(M.v), cols: rows.map(x => pointColor(x, M.k)), ring: rows.map(x => x.F.blank), r: 3.6 }],
+      hover: xv => { let b = null, bd = Infinity; for (const x of rows) { const d = Math.abs(x.F.ro - xv); if (d < bd) { bd = d; b = x; } } return b ? `#${b.F.ro} ${b.F.name} · ${M.v(b) == null ? '—' : M.f(M.v(b))}` : ''; },
+      click: xv => { let b = null, bd = Infinity; for (const x of rows) { const d = Math.abs(x.F.ro - xv); if (d < bd) { bd = d; b = x; } } if (b) setHi(b.F.id); } });
+  }
+  $('trendNote').textContent = (blanks.length ? `Dashed grey lines mark blanks (“${R.set.blk}”); hollow points are blanks; red points are outliers. ` : 'Red points are outliers. ') +
+    (miss ? `${miss} run${miss > 1 ? 's have' : ' has'} no run number in the file name and ${miss > 1 ? 'are' : 'is'} left out of the trends (choose “Acquisition time” under Run order to include ${miss > 1 ? 'them' : 'it'}).` : '');
+}
+const COLS = [
+  { k: 'ro', l: 'Run', v: x => x.F.ro, f: v => v == null ? '—' : v },
+  { k: 'file', l: 'File', v: x => x.F.name, f: (v, x) => `<span class="${x.F.blank ? 'bl' : ''}" title="${esc(v)}">${esc(v)}</span>` },
+  { k: 'rt', l: 'Peak RT (min)', v: x => x.r.peakRt, f: v => fmt(v, 3), flag: 'rt' },
+  { k: 'fwhm', l: 'FWHM (min)', v: x => x.r.fwhm, f: v => fmt(v, 4) },
+  { k: 'max', l: 'Max intensity', v: x => x.r.maxI, f: v => fmtI(v) },
+  { k: 'area', l: 'Peak area (±3σ)', v: x => x.area, f: v => fmtI(v), flag: 'area' },
+  { k: 'obs', l: 'Observed m/z', v: x => x.r.obsMz, f: v => fmt(v, 5) },
+  { k: 'ppm', l: 'Mass error (ppm)', v: x => x.r.ppm, f: v => fmt(v, 2), flag: 'ppm' },
+  { k: 'any', l: 'Flags', v: x => (x.flags.rt ? 1 : 0) + (x.flags.ppm ? 1 : 0) + (x.flags.area ? 1 : 0), f: (v, x) => `<span class="flags">${[x.flags.rt && 'RT', x.flags.ppm && 'mass', x.flags.area && 'area'].filter(Boolean).join(', ')}</span>` },
+];
+function drawTable() {
+  const P = R.per[cur], C = COLS.find(c => c.k === sortKey) || COLS[0];
+  $('fAll').setAttribute('aria-pressed', !onlyOut); $('fOut').setAttribute('aria-pressed', onlyOut);
+  let rows = P.rows.filter(x => !onlyOut || x.any);
+  rows = rows.slice().sort((a, b) => { const p = C.v(a), q = C.v(b); if (p == null && q == null) return 0; if (p == null) return 1; if (q == null) return -1; return (typeof p === 'string' ? p.localeCompare(q) : p - q) * sortDir; });
+  $('tabT').textContent = `QC results: ${P.s.name} ${P.s.ion}`;
+  $('qt').tHead.innerHTML = '<tr>' + COLS.map(c => `<th data-k="${c.k}" scope="col">${esc(c.l)}${sortKey === c.k ? (sortDir > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('') + '</tr>';
+  $('qt').tBodies[0].innerHTML = rows.map(x => `<tr data-hi="${x.F.id}" aria-selected="${hi === x.F.id}">` + COLS.map(c => `<td class="${c.flag && x.flags[c.flag] ? 'f' : ''}">${c.f(c.v(x), x)}</td>`).join('') + '</tr>').join('') ||
+    `<tr><td colspan="${COLS.length}" style="text-align:left">No runs flagged for this standard.</td></tr>`;
+}
+$('qt').addEventListener('click', e => {
+  const th = e.target.closest('th'); if (th) { const k = th.dataset.k; sortDir = sortKey === k ? -sortDir : 1; sortKey = k; drawTable(); return; }
+  const tr = e.target.closest('tr[data-hi]'); if (tr) setHi(+tr.dataset.hi);
+});
+$('fAll').addEventListener('click', () => { onlyOut = false; drawTable(); });
+$('fOut').addEventListener('click', () => { onlyOut = true; drawTable(); });
+
+/* ---------------- canvas plotting (shared with the isotope pattern finder) ---------------- */
+/* ---------------- canvas plotting ---------------- */
+const nice = (lo, hi, n) => { const span = hi - lo || 1, raw = span / n, p = 10 ** Math.floor(Math.log10(raw)), m = raw / p, s = (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p; const t = []; for (let v = Math.ceil(lo / s) * s; v <= hi + s * 1e-9; v += s) t.push(+v.toFixed(12)); return { t, s }; };
+const tickLbl = (v, s) => Math.abs(v) >= 1e5 ? v.toExponential(1).replace('e+', 'e') : v.toFixed(Math.max(0, -Math.floor(Math.log10(s))));
+function plot(cv, spec, opt = {}) {
+  if (cv._h == null) cv._h = +cv.getAttribute('height') || 260;   // fixed CSS height, read once
+  cv._spec = spec; cv._zoom = null;
+  if (!cv._obs && !opt.static) {
+    cv._obs = new ResizeObserver(() => { const w = cv.clientWidth; if (w && w !== cv._lw) { cv._lw = w; draw(cv); } });
+    cv._obs.observe(cv); zoomable(cv);
+  }
+  cv._lw = cv.clientWidth; draw(cv, opt);
+}
+function draw(cv, opt = {}) {
+  const S = cv._spec; if (!S) return;
+  const W = opt.w || cv.clientWidth || 600, H = opt.h || cv._h || 260, dpr = opt.dpr || window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(W * dpr)) cv.width = Math.round(W * dpr);
+  if (cv.height !== Math.round(H * dpr)) cv.height = Math.round(H * dpr);
+  if (!opt.static) cv.style.height = H + 'px';
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const ink = opt.ink || css('--ink') || '#111', mut = opt.mut || css('--mut') || '#667', line = opt.line || css('--line') || '#ddd';
+  if (opt.bg) { g.fillStyle = opt.bg; g.fillRect(0, 0, W, H); }
+  const L = 58, Rm = 10, T = S.title ? 22 : 10, B = 38, pw = W - L - Rm, ph = H - T - B;
+  const Z = cv._zoom || {}, [x0, x1] = Z.x || S.x;
+  let y0 = Infinity, y1 = -Infinity;
+  if (Z.y) [y0, y1] = Z.y;
+  else {
+    for (const s of S.series) {
+      if (s.type === 'hist') { const c = s.c; for (let i = 0; i < c.length; i++) { const xv = s.lo + i * s.step; if (xv + s.step >= x0 && xv <= x1) y1 = Math.max(y1, c[i]); } y0 = 0; continue; }
+      if (s.noScale) continue;
+      if (s.type === 'box') { if (isFinite(s.st.lo)) { y0 = Math.min(y0, s.st.lo); y1 = Math.max(y1, s.st.hi); } continue; }
+      for (let i = 0; i < s.x.length; i++) { const xv = s.x[i]; if (xv < x0 || xv > x1) continue; const yv = s.y[i]; if (yv == null || !isFinite(yv) || (S.ylog && !(yv > 0))) continue; if (yv < y0) y0 = yv; if (yv > y1) y1 = yv; }
+    }
+    if (!isFinite(y1)) { y0 = S.ylog ? 0.1 : 0; y1 = S.ylog ? 10 : 1; }
+    if (S.y0 || (!S.ylog && y0 > 0 && !S.fit)) y0 = 0;
+    if (S.ylog) { y0 = Math.log10(y0) - 0.15; y1 = Math.log10(y1) + 0.15; }
+    else if (S.fit) { const pd = (y1 - y0) * 0.08 || Math.abs(y1) * 0.01 || 1; y0 -= pd; y1 += pd; }
+    else { y1 = y1 * 1.08 || 1; }
+  }
+  const X = v => L + (v - x0) / (x1 - x0) * pw, Yf = v => T + ph - ((S.ylog ? Math.log10(v) : v) - y0) / (y1 - y0 || 1) * ph;
+  g.font = '11px Inter,system-ui,sans-serif'; g.lineWidth = 1;
+  const xt = nice(x0, x1, Math.max(3, pw / 90)); g.fillStyle = mut; g.textAlign = 'center';
+  if (!S.noX) for (const v of xt.t) { const px = X(v); g.strokeStyle = line; g.beginPath(); g.moveTo(px, T); g.lineTo(px, T + ph); g.stroke(); g.fillText(tickLbl(v, xt.s), px, T + ph + 14); }
+  g.textAlign = 'right';
+  if (S.ylog) {
+    // decade ticks; add 2× and 5× (then every integer) when the window spans few decades
+    let tk = [];
+    for (const ms of [[1], [1, 2, 5], [1, 2, 3, 4, 5, 6, 7, 8, 9]]) {
+      tk = []; for (let e = Math.floor(y0); e <= Math.ceil(y1); e++) for (const m of ms) { const v = m * 10 ** e, l = Math.log10(v); if (l >= y0 && l <= y1) tk.push(v); }
+      if (tk.length >= 3) break;
+    }
+    if (tk.length > 10) tk = tk.filter((v, i) => i % Math.ceil(tk.length / 8) === 0);
+    for (const v of tk) { const py = Yf(v); g.strokeStyle = line; g.beginPath(); g.moveTo(L, py); g.lineTo(L + pw, py); g.stroke(); g.fillText(v >= 1e4 || v < 1e-3 ? v.toExponential(0) : String(+v.toPrecision(3)), L - 5, py + 4); }
+  }
+  else { const yt = nice(y0, y1, Math.max(3, ph / 50)); for (const v of yt.t) { const py = Yf(v); g.strokeStyle = line; g.beginPath(); g.moveTo(L, py); g.lineTo(L + pw, py); g.stroke(); g.fillText(tickLbl(v, yt.s), L - 5, py + 4); } }
+  g.fillStyle = ink; g.textAlign = 'center'; g.fillText(S.xl || '', L + pw / 2, H - 6);
+  g.save(); g.translate(12, T + ph / 2); g.rotate(-Math.PI / 2); g.fillText(S.yl || '', 0, 0); g.restore();
+  if (S.title) { g.textAlign = 'left'; g.fillStyle = mut; g.fillText(S.title, L, 14); }
+  g.save(); g.beginPath(); g.rect(L, T, pw, ph); g.clip();
+  const base = S.ylog ? T + ph : Math.min(T + ph, Yf(0));
+  for (const s of S.series) {
+    g.fillStyle = g.strokeStyle = s.color;
+    g.globalAlpha = s.alpha == null ? 1 : s.alpha;
+    if (s.type === 'line') {
+      g.lineWidth = s.w || 1.3; g.beginPath(); let st = false;
+      for (let i = 0; i < s.x.length; i++) { const xv = s.x[i], yv = s.y[i]; if (xv < x0 - (x1 - x0) * .02 || xv > x1 + (x1 - x0) * .02 || yv == null || !isFinite(yv)) { st = false; continue; } const px = X(xv), py = Yf(yv); st ? g.lineTo(px, py) : g.moveTo(px, py); st = true; }
+      g.stroke();
+      if (s.marker) for (let i = 0; i < s.x.length; i++) { const yv = s.y[i]; if (yv == null || !isFinite(yv) || s.x[i] < x0 || s.x[i] > x1) continue; g.fillStyle = s.cols ? s.cols[i] : s.color; g.beginPath(); g.arc(X(s.x[i]), Yf(yv), s.marker, 0, 7); g.fill(); }
+    } else if (s.type === 'stick' || s.type === 'bar') {
+      g.lineWidth = s.type === 'bar' ? 7 : (s.w || 1); g.beginPath();
+      for (let i = 0; i < s.x.length; i++) { if (s.x[i] < x0 || s.x[i] > x1) continue; const px = X(s.x[i]); g.moveTo(px, base); g.lineTo(px, Yf(s.y[i])); }
+      g.stroke();
+    } else if (s.type === 'pts') {
+      const r = s.r || 2;
+      for (let i = 0; i < s.x.length; i++) { const yv = s.y[i]; if (yv == null || !(isFinite(yv)) || (S.ylog && !(yv > 0)) || s.x[i] < x0 || s.x[i] > x1) continue; const c = s.cols ? s.cols[i] : s.color; g.beginPath(); g.arc(X(s.x[i]), Yf(yv), r, 0, 7); if (s.ring && s.ring[i]) { g.strokeStyle = c; g.lineWidth = 1.5; g.stroke(); } else { g.fillStyle = c; g.fill(); } }
+      if (s.labels) { g.font = '600 10px Inter,sans-serif'; g.textAlign = 'center'; for (let i = 0; i < s.x.length; i++) if (s.x[i] >= x0 && s.x[i] <= x1 && s.y[i] > 0) g.fillText(s.labels[i], X(s.x[i]), Yf(s.y[i]) - 6); }
+    } else if (s.type === 'hist') {
+      for (let i = 0; i < s.c.length; i++) { if (!s.c[i]) continue; const a = X(s.lo + i * s.step), b = X(s.lo + (i + 1) * s.step); g.fillRect(a + 0.5, Yf(s.c[i]), Math.max(1, b - a - 1), base - Yf(s.c[i])); }
+    } else if (s.type === 'box' && isFinite(s.st.q1)) {
+      const a = X(s.x - s.w / 2), b = X(s.x + s.w / 2), c = X(s.x), q = s.st;
+      g.fillStyle = s.color; g.fillRect(a, Yf(q.q3), b - a, Yf(q.q1) - Yf(q.q3));
+      g.strokeStyle = s.edge || '#555'; g.lineWidth = 1.2; g.strokeRect(a, Yf(q.q3), b - a, Yf(q.q1) - Yf(q.q3));
+      g.beginPath(); g.moveTo(a, Yf(q.med)); g.lineTo(b, Yf(q.med));
+      g.moveTo(c, Yf(q.q3)); g.lineTo(c, Yf(q.hi)); g.moveTo(c, Yf(q.q1)); g.lineTo(c, Yf(q.lo));
+      const cap = (b - a) / 4; g.moveTo(c - cap, Yf(q.hi)); g.lineTo(c + cap, Yf(q.hi)); g.moveTo(c - cap, Yf(q.lo)); g.lineTo(c + cap, Yf(q.lo)); g.stroke();
+    }
+    g.globalAlpha = 1;
+  }
+  if (S.vg) { g.strokeStyle = 'rgba(120,128,150,.55)'; g.setLineDash([5, 4]); g.lineWidth = 1; for (const v of S.vg) { g.beginPath(); g.moveTo(X(v), T); g.lineTo(X(v), T + ph); g.stroke(); } g.setLineDash([]); }
+  if (S.hl) for (const h of S.hl) { g.strokeStyle = h.color || '#d6336c'; g.setLineDash(h.dash || [2, 3]); g.lineWidth = 1.2; g.beginPath(); g.moveTo(L, Yf(h.y)); g.lineTo(L + pw, Yf(h.y)); g.stroke(); g.setLineDash([]); }
+  if (S.vl) { g.strokeStyle = css('--acc') || '#d9480f'; g.setLineDash([4, 3]); g.lineWidth = 1.2; for (const v of S.vl) { g.beginPath(); g.moveTo(X(v), T); g.lineTo(X(v), T + ph); g.stroke(); } g.setLineDash([]); }
+  g.restore();
+  g.strokeStyle = mut; g.lineWidth = 1; g.strokeRect(L + .5, T + .5, pw, ph);
+  cv._geom = { L, T, pw, ph, x0, x1, y0, y1, ylog: !!S.ylog };
+  if (cv._ui) cv._ui.rb.disabled = cv._ui.ob.disabled = !cv._zoom;
+}
+/* Zoom: drag = zoom time/m/z axis (y rescales to the data in view); Shift+drag = box zoom;
+ * pinch or Ctrl/⌘+scroll = zoom around the cursor; buttons zoom out / reset; double-click resets.
+ * Plots with the same spec.link (the EICs) share their x-axis zoom. */
+function setZoom(cv, z, fromLink) {
+  cv._zoom = z && (z.x || z.y) ? z : null; draw(cv);
+  const lk = cv._spec && cv._spec.link;
+  if (!fromLink && lk) for (const o of document.querySelectorAll('canvas')) if (o !== cv && o._spec && o._spec.link === lk) setZoom(o, cv._zoom && cv._zoom.x ? { x: cv._zoom.x } : null, true);
+}
+function zoomable(cv) {
+  const wrap = document.createElement('div'); wrap.className = 'pz'; cv.before(wrap); wrap.append(cv);
+  const ui = document.createElement('div'); ui.className = 'pzui';
+  ui.innerHTML = '<span class="pzr" aria-live="off"></span><button type="button" class="ob">Zoom out</button><button type="button" class="rb">Reset</button>';
+  wrap.append(ui);
+  const box = document.createElement('div'); box.className = 'pzbox'; box.hidden = true; wrap.append(box);
+  cv._ui = { rb: ui.querySelector('.rb'), ob: ui.querySelector('.ob'), rd: ui.querySelector('.pzr') };
+  const G = () => cv._geom, pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const toX = px => { const g = G(); return g.x0 + (px - g.L) / g.pw * (g.x1 - g.x0); };
+  const toY = py => { const g = G(), f = g.y0 + (g.T + g.ph - py) / g.ph * (g.y1 - g.y0); return f; }; // log10 units when ylog
+  const clampX = v => Math.max(G().L, Math.min(G().L + G().pw, v)), clampY = v => Math.max(G().T, Math.min(G().T + G().ph, v));
+  let drag = null;
+  cv.addEventListener('pointerdown', e => { if (e.button !== 0 || !G()) return; const [x, y] = pos(e); if (x < G().L || x > G().L + G().pw) return; drag = { x, y, shift: e.shiftKey, id: e.pointerId }; });
+  cv.addEventListener('pointermove', e => {
+    const g = G(); if (!g) return; const [x, y] = pos(e);
+    if (drag) {
+      if (!cv.hasPointerCapture(drag.id) && Math.abs(x - drag.x) > 3) cv.setPointerCapture(drag.id);
+      const a = clampX(Math.min(x, drag.x)), b = clampX(Math.max(x, drag.x));
+      const t = drag.shift ? clampY(Math.min(y, drag.y)) : g.T, h = drag.shift ? clampY(Math.max(y, drag.y)) - t : g.ph;
+      Object.assign(box.style, { left: a + 'px', top: t + 'px', width: (b - a) + 'px', height: h + 'px' }); box.hidden = b - a < 4;
+    }
+    if (x >= g.L && x <= g.L + g.pw && y >= g.T && y <= g.T + g.ph) {
+      const xv = toX(x), yv = g.ylog ? 10 ** toY(y) : toY(y), span = g.x1 - g.x0;
+      if (cv._spec.hover) { cv._ui.rd.textContent = cv._spec.hover(xv, yv, g) || ''; return; }
+      cv._ui.rd.textContent = `${xv.toFixed(span < 2 ? 4 : span < 50 ? 2 : 1)}, ${Math.abs(yv) >= 1e4 || (Math.abs(yv) < 0.01 && yv) ? yv.toExponential(2) : yv.toFixed(yv < 10 ? 3 : 0)}`;
+    } else cv._ui.rd.textContent = '';
+  });
+  const end = e => {
+    if (!drag) return; const d = drag; drag = null; box.hidden = true;
+    if (!e || e.type === 'pointercancel') return;
+    const [x, y] = pos(e), a = clampX(Math.min(x, d.x)), b = clampX(Math.max(x, d.x));
+    if (b - a < 6) return;                         // a click: do nothing
+    const z = { x: [toX(a), toX(b)] };
+    if (d.shift && Math.abs(y - d.y) > 6) { const p = clampY(Math.max(y, d.y)), q = clampY(Math.min(y, d.y)); z.y = [toY(p), toY(q)]; }
+    setZoom(cv, z);
+  };
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  cv.addEventListener('pointerleave', () => { if (!drag) cv._ui.rd.textContent = ''; });
+  cv.addEventListener('dblclick', () => setZoom(cv, null));
+  cv.addEventListener('wheel', e => {
+    if (!(e.ctrlKey || e.metaKey) || !G()) return; e.preventDefault();
+    const g = G(), [x] = pos(e), c = toX(clampX(x)), f = Math.exp(Math.max(-0.5, Math.min(0.5, e.deltaY * 0.01)));
+    const S = cv._spec, lo = Math.min(S.x[0], g.x0), hi = Math.max(S.x[1], g.x1);
+    let n0 = c - (c - g.x0) * f, n1 = c + (g.x1 - c) * f;
+    if (n1 - n0 >= S.x[1] - S.x[0]) { setZoom(cv, cv._zoom && cv._zoom.y ? { y: cv._zoom.y } : null); return; }
+    n0 = Math.max(lo, n0); n1 = Math.min(hi, n1);
+    setZoom(cv, { x: [n0, n1], y: cv._zoom && cv._zoom.y });
+  }, { passive: false });
+  cv._ui.rb.addEventListener('click', () => setZoom(cv, null));
+  cv._ui.ob.addEventListener('click', () => {
+    const g = G(), S = cv._spec, c = (g.x0 + g.x1) / 2, h = g.x1 - g.x0;
+    if (2 * h >= S.x[1] - S.x[0]) return setZoom(cv, null);
+    setZoom(cv, { x: [Math.max(S.x[0], c - h), Math.min(S.x[1], c + h)] });
+  });
+}
+function spark(cv, x, y) {
+  const W = cv.clientWidth || 300, H = 26, d = window.devicePixelRatio || 1; cv.width = W * d; cv.height = H * d;
+  const g = cv.getContext('2d'); g.scale(d, d); let m = 0; for (const v of y) if (v > m) m = v;
+  const x0 = x[0], x1 = x[x.length - 1] || 1; g.strokeStyle = '#1240e0'; g.lineWidth = 1; g.beginPath();
+  for (let i = 0; i < x.length; i++) { const px = (x[i] - x0) / (x1 - x0 || 1) * W, py = H - 1 - y[i] / (m || 1) * (H - 3); i ? g.lineTo(px, py) : g.moveTo(px, py); } g.stroke();
+}
+
+
+/* redraw keeping the viewer's zoom while the same standard and run are shown (e.g. on highlight) */
+let runKey = 0;
+function plotK(cv, spec) { const key = runKey + '|' + cur, z = cv._zkey === key ? cv._zoom : null; plot(cv, spec); cv._zkey = key; if (z) { cv._zoom = z; draw(cv); } }
+/* click on a plot (no drag) → spec.click */
+document.addEventListener('pointerup', e => {
+  const cv = e.target; if (!(cv instanceof HTMLCanvasElement) || !cv._spec || !cv._spec.click || !cv._geom) return;
+  if (cv._down && Math.abs(e.clientX - cv._down) > 5) return;
+  const r = cv.getBoundingClientRect(), g = cv._geom, x = e.clientX - r.left, y = e.clientY - r.top;
+  if (x < g.L || x > g.L + g.pw || y < g.T || y > g.T + g.ph) return;
+  cv._spec.click(g.x0 + (x - g.L) / g.pw * (g.x1 - g.x0), g.y0 + (g.T + g.ph - y) / g.ph * (g.y1 - g.y0), g);
+});
+document.addEventListener('pointerdown', e => { if (e.target instanceof HTMLCanvasElement) e.target._down = e.clientX; });
+
+/* ---------------- export ---------------- */
+let dl;
+async function saveFile(name, data, btn) {
+  try {
+    dl = dl || (window.claude && await window.claude.use('downloads'));
+    if (!dl && !window.claude) {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: name.endsWith('.csv') ? 'text/csv' : name.endsWith('.pdf') ? 'application/pdf' : 'text/html' }));
+      a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      $('xmsg').textContent = `Downloaded ${name}.`; return;
+    }
+    if (!dl) throw { code: 'unavailable' };
+    await dl.save({ filename: name, data }); $('xmsg').textContent = `Saved ${name}.`;
+  } catch (e) {
+    if (e && e.code === 'declined') { $('xmsg').textContent = 'Download cancelled.'; return; }
+    if (typeof data === 'string' && name.endsWith('.csv')) { navigator.clipboard.writeText(data).catch(() => {}); $('xmsg').textContent = 'Downloads are not available in this view, so the CSV was copied to the clipboard.'; }
+    else $('xmsg').textContent = 'Downloads are not available in this view.';
+  }
+}
+const q = v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v;
+const iso = t => t == null ? '' : new Date(t).toISOString().replace('T', ' ').slice(0, 19);
+function csv() {
+  const head = ['standard', 'formula', 'ion', 'polarity', 'target_mz', 'ppm_tol', 'rt_window', 'file', 'run_order', 'acquired', 'blank', 'peak_rt_min', 'fwhm_min', 'max_intensity', 'peak_area_3sigma_each_side', 'observed_mz', 'mass_error_ppm', 'rt_outlier', 'mass_error_outlier', 'area_outlier', 'any_outlier'];
+  const L = [head.join(',')];
+  for (const P of R.per) for (const x of P.rows) L.push([q(P.s.name), q(P.s.formula), q(P.s.ion), R.set.pol, P.s.mz.toFixed(5), P.s.ppm, `${P.s.t0}-${P.s.t1}`, q(x.F.name), x.F.ro ?? '', iso(x.F.info.acq), x.F.blank,
+    x.r.peakRt == null ? '' : x.r.peakRt.toFixed(4), x.r.fwhm == null ? '' : x.r.fwhm.toFixed(4), Math.round(x.r.maxI), Math.round(x.area), x.r.obsMz == null ? '' : x.r.obsMz.toFixed(5), x.r.ppm == null ? '' : x.r.ppm.toFixed(3),
+    x.flags.rt, x.flags.ppm, x.flags.area, x.any].join(','));
+  return L.join('\n') + '\n';
+}
+$('xCsv').addEventListener('click', e => saveFile('lcms_qc_results.csv', csv(), e.target));
+$('xRep').addEventListener('click', async e => {
+  const btn = e.target; btn.disabled = true; $('xmsg').textContent = 'Building report…';
+  try {
+    const light = { ink: '#0b1020', mut: '#4b5675', line: '#d3dbf3', bg: '#fff', static: true, w: 900, dpr: 1.5 };
+    const img = (id, h) => { const src = $(id), c = document.createElement('canvas'); c._spec = src._spec; draw(c, { ...light, h: h || src._h }); return `<img src="${c.toDataURL('image/png')}" alt="">`; };
+    const keep = cur, keepHi = hi; hi = null; EXPORT = true; let body = '';
+    for (let i = 0; i < R.per.length; i++) {
+      cur = i; drawAll(); const P = R.per[i];
+      const tab = `<table><tr>${COLS.map(c => `<th>${esc(c.l)}</th>`).join('')}</tr>${P.rows.slice().sort((a, b) => (a.F.ro ?? 1e9) - (b.F.ro ?? 1e9)).map(x => `<tr>${COLS.map(c => `<td${c.flag && x.flags[c.flag] ? ' class="f"' : ''}>${c.f(c.v(x), x)}</td>`).join('')}</tr>`).join('')}</table>`;
+      body += `<h2>${esc(P.s.name)} ${esc(P.s.ion)}${P.s.formula ? ' (' + esc(P.s.formula) + ')' : ''}: m/z ${P.s.mz.toFixed(4)} ± ${P.s.ppm} ppm, RT ${P.s.t0}–${P.s.t1} min</h2><div class="sum">${$('funnel').innerText.replace(/\n(?=\S)/g, ' ').replace(/\n+/g, ' · ')}</div>
+        <h3>EICs</h3>${img('cEic')}<h3>Distributions and outliers</h3><div class="g3">${img('bRt')}${img('bPpm')}${img('bArea')}</div>
+        <h3>Trends over the run order</h3>${img('tRt')}${img('tPpm')}${img('tArea')}<p>${esc($('trendNote').textContent)}</p><h3>Results</h3>${tab}`;
+    }
+    body += `<h2>Total ion chromatograms</h2>${img('cTic')}`;
+    cur = keep; hi = keepHi; EXPORT = false; drawAll();
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>LC-MS batch QC report</title><style>body{font:13px/1.45 system-ui,sans-serif;max-width:980px;margin:24px auto;padding:0 16px;color:#0b1020}h1{color:#7a0019}h2{border-top:3px solid #ffcc33;padding-top:8px;margin-top:36px}img{width:100%;display:block;margin:4px 0}.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}table{border-collapse:collapse;width:100%;font-size:11px}td,th{border-bottom:1px solid #d3dbf3;padding:3px 5px;text-align:right}td:nth-child(2),th:nth-child(2){text-align:left}td.f{background:#fff0f0;color:#c92a2a;font-weight:600}.flags{color:#c92a2a;font-weight:600}.sum{color:#4b5675}</style></head><body>
+      <h1>LC-MS batch QC report</h1><p>Generated ${new Date().toLocaleString()} · ${R.set.pol === 'neg' ? 'negative' : 'positive'} mode · ${R.files.length} runs · run order ${esc($('ord').selectedOptions[0].text)} · blanks: names containing “${esc(R.set.blk)}” · outliers: IQR × ${R.set.iqr}${R.set.exb ? ', blanks excluded' : ''}.</p>
+      <p>Files: ${R.files.map(F => esc(F.name)).join(', ')}</p>${body}</body></html>`;
+    await saveFile('lcms_qc_report.html', html, btn);
+  } catch (err) { EXPORT = false; $('xmsg').textContent = 'Report failed: ' + err.message; }
+  btn.disabled = false;
+});
+
+/* ---------------- PDF report (jsPDF, loaded on first use) ---------------- */
+const JSPDF_URL = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js';
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    if (window.jspdf) return res();
+    const sc = document.createElement('script'); sc.src = src; sc.onload = () => window.jspdf ? res() : rej(new Error('PDF library did not load.'));
+    sc.onerror = () => rej(new Error('The PDF library could not be loaded (it needs an internet connection).')); document.head.append(sc);
+  });
+}
+const plain = h => { const d = document.createElement('div'); d.innerHTML = h; return d.textContent; };
+async function buildPdf() {
+  await loadScript(JSPDF_URL);
+  const { jsPDF } = window.jspdf, doc = new jsPDF({ unit: 'mm', format: 'letter' });
+  const W = 215.9, H = 279.4, M = 12, CW = W - 2 * M, MAROON = [122, 0, 25], GOLD = [255, 204, 51], INK = [28, 16, 18], MUT = [106, 85, 88], BAD = [214, 51, 108], PALE = [248, 242, 238];
+  const light = { ink: '#1c1012', mut: '#6a5558', line: '#e7d9d3', bg: '#fff', static: true, dpr: 2 };
+  let y = M;
+  const need = h => { if (y + h > H - M - 8) { doc.addPage(); y = M; } };
+  const text = (t, size, opt = {}) => {
+    doc.setFont('helvetica', opt.bold ? 'bold' : 'normal'); doc.setFontSize(size); doc.setTextColor(...(opt.color || INK));
+    const lines = doc.splitTextToSize(t, opt.w || CW), lh = size * 0.42;
+    need(lines.length * lh + 1); doc.text(lines, opt.x || M, y + lh * 0.8); y += lines.length * lh + (opt.gap ?? 1.5);
+  };
+  const img = (id, wmm, hmm, x, keepY) => {   // re-draw a page plot at print size and colours
+    const src = $(id), c = document.createElement('canvas'); c._spec = src._spec;
+    draw(c, { ...light, w: Math.round(wmm * 4.6), h: Math.round(hmm * 4.6) });
+    if (!keepY) need(hmm + 1);
+    doc.addImage(c.toDataURL('image/png'), 'PNG', x ?? M, y, wmm, hmm, undefined, 'FAST');
+    if (!keepY) y += hmm + 2;
+  };
+  // title band
+  doc.setFillColor(...MAROON); doc.rect(0, 0, W, 26, 'F'); doc.setFillColor(...GOLD); doc.rect(0, 26, W, 1.6, 'F');
+  doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(19); doc.text('LC-MS batch QC report', M, 14);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+  doc.text(`${new Date().toLocaleString()}  ·  ${R.set.pol === 'neg' ? 'Negative' : 'Positive'} mode  ·  ${R.files.length} runs  ·  ${R.per.length} internal standard${R.per.length > 1 ? 's' : ''}`, M, 21);
+  y = 33;
+  text(`Run order: ${$('ord').selectedOptions[0].text}. Blanks: file names containing "${R.set.blk}"${R.set.exb ? ' (left out of the outlier statistics)' : ' (included in the outlier statistics)'}. Outliers: below Q1 - ${R.set.iqr}*IQR or above Q3 + ${R.set.iqr}*IQR, for RT, mass error and peak area separately.`, 8.5, { color: MUT, gap: 3 });
+  const keep = cur, keepHi = hi; hi = null; EXPORT = true;
+  try {
+    for (let i = 0; i < R.per.length; i++) {
+      cur = i; drawAll(); const P = R.per[i];
+      if (i > 0) { doc.addPage(); y = M; }
+      need(22);
+      doc.setFillColor(...GOLD); doc.rect(M, y, CW, 1.2, 'F'); y += 4;
+      text(`${P.s.name} ${P.s.ion}${P.s.formula ? '  (' + P.s.formula + ')' : ''}`, 14, { bold: true, color: MAROON, gap: 0.5 });
+      text(`m/z ${P.s.mz.toFixed(5)} ± ${P.s.ppm} ppm  ·  RT window ${P.s.t0}–${P.s.t1} min`, 9, { color: MUT, gap: 2.5 });
+      // summary tiles
+      const tiles = [...$('funnel').children].map(d => [d.querySelector('b').textContent, d.querySelector('span').textContent, d.classList.contains('bad')]);
+      const tw = CW / tiles.length; need(16);
+      tiles.forEach(([v, l, bad], k) => {
+        const x = M + k * tw; doc.setFillColor(...(bad ? GOLD : PALE)); doc.rect(x + 0.5, y, tw - 1, 15, 'F');
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(...(bad ? MAROON : INK)); doc.text(v, x + 2.5, y + 6.5);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(...(bad ? MAROON : MUT)); doc.text(doc.splitTextToSize(l, tw - 5).slice(0, 2), x + 2.5, y + 10.5);
+      });
+      y += 18;
+      text('Internal standard EICs', 10, { bold: true }); img('cEic', CW, 62);
+      text('Distributions and outliers', 10, { bold: true });
+      const bw = (CW - 4) / 3; need(bw * 0.95 + 5);
+      ['Retention time', 'Mass error', 'Peak area (+/-3 sigma)'].forEach((t, k) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...MUT); doc.text(t, M + k * (bw + 2), y + 2.5); });
+      y += 3.5; ['bRt', 'bPpm', 'bArea'].forEach((id, k) => img(id, bw, bw * 0.9, M + k * (bw + 2), true)); y += bw * 0.9 + 3;
+      need(52); text('Trends over the run order', 10, { bold: true });
+      [['tRt', 'Retention time drift'], ['tPpm', 'Mass accuracy'], ['tArea', 'Peak area (signal)']].forEach(([id, t]) => { need(46); text(t, 7.5, { color: MUT, gap: 0.3 }); img(id, CW, 40); });
+      if ($('trendNote').textContent) text($('trendNote').textContent, 7.5, { color: MUT, gap: 3 });
+      // results table
+      const cols = [['Run', 10], ['File', 58], ['RT (min)', 16], ['FWHM', 16], ['Max int.', 18], ['Peak area', 19], ['Obs. m/z', 21], ['ppm', 14], ['Flags', 20]];
+      const rows = P.rows.slice().sort((a, b) => (a.F.ro ?? 1e9) - (b.F.ro ?? 1e9) || a.F.name.localeCompare(b.F.name));
+      const head = () => { need(12); doc.setFillColor(...MAROON); doc.rect(M, y, CW, 5.5, 'F'); doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor(255, 255, 255); let x = M; for (const [h, w] of cols) { doc.text(h, x + 1.2, y + 3.8); x += w; } y += 5.5; };
+      need(20); text('Results (peak area integrated from apex - 3 sigma(left) to apex + 3 sigma(right))', 10, { bold: true }); head();
+      for (const x of rows) {
+        if (y + 4.6 > H - M - 8) { doc.addPage(); y = M; head(); }
+        const v = [x.F.ro ?? '—', x.F.name, fmt(x.r.peakRt, 3), fmt(x.r.fwhm, 4), fmtI(x.r.maxI), fmtI(x.area), fmt(x.r.obsMz, 5), fmt(x.r.ppm, 2), [x.flags.rt && 'RT', x.flags.ppm && 'mass', x.flags.area && 'area'].filter(Boolean).join(', ')];
+        const fl = [false, false, x.flags.rt, false, false, x.flags.area, false, x.flags.ppm, x.any];
+        let cx = M;
+        cols.forEach(([, w], k) => {
+          if (fl[k] && k !== 8) { doc.setFillColor(255, 236, 242); doc.rect(cx, y, w, 4.6, 'F'); }
+          let t = String(v[k]); doc.setFont('helvetica', fl[k] ? 'bold' : x.F.blank && k === 1 ? 'italic' : 'normal'); doc.setFontSize(6.8); doc.setTextColor(...(fl[k] ? BAD : INK));
+          while (doc.getTextWidth(t) > w - 2.4 && t.length > 4) t = t.slice(0, -2) + '…';
+          doc.text(t, cx + 1.2, y + 3.2); cx += w;
+        });
+        doc.setDrawColor(231, 217, 211); doc.setLineWidth(0.15); doc.line(M, y + 4.6, M + CW, y + 4.6); y += 4.6;
+      }
+    }
+    doc.addPage(); y = M;
+    doc.setFillColor(...GOLD); doc.rect(M, y, CW, 1.2, 'F'); y += 4;
+    text('Total ion chromatograms (MS1)', 14, { bold: true, color: MAROON, gap: 2 }); img('cTic', CW, 70);
+    text('Files: ' + R.files.map(F => F.name).join(', '), 7, { color: MUT, gap: 3 });
+    text('How each number is made: ' + plain($('main').querySelector('footer p').innerHTML).replace(/^How each number is made\.\s*/, '').replace(/σ/g, 'sigma'), 7, { color: MUT });
+  } finally { cur = keep; hi = keepHi; EXPORT = false; drawAll(); }
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...MUT); doc.text('LC-MS batch QC', M, H - 6); doc.text(`Page ${i} of ${n}`, W - M, H - 6, { align: 'right' }); }
+  return doc.output('blob');
+}
+$('xPdf').addEventListener('click', async e => {
+  const btn = e.target; btn.disabled = true; $('xmsg').textContent = 'Building PDF…';
+  try { const blob = await buildPdf(); await saveFile('lcms_qc_report.pdf', blob, btn); }
+  catch (err) { $('xmsg').textContent = 'PDF failed: ' + err.message; }
+  btn.disabled = false;
+});
+
+/* ---------------- boot ---------------- */
+function start(d) {
+  let st = d && d.stds && d.ver >= 2 ? d : null, old = null;
+  if (!st) try { st = JSON.parse(localStorage.getItem('qc-state2') || 'null'); old = JSON.parse(localStorage.getItem('qc-state1') || 'null'); } catch (e) {}
+  if (st && st.ver >= 2 && Array.isArray(st.stds)) stds = st.stds;
+  else {   // first visit, or settings saved by the earlier version: lab defaults plus any custom standards
+    stds = LAB.map(s => ({ ...s }));
+    if (old && Array.isArray(old.stds)) for (const s of old.stds) if (!s.lab) stds.push({ pol: 'pos', formula: '', ion: '[M+H]+', ...s });
+  }
+  const set = st && st.set ? st.set : old && old.set ? { ...old.set, pol: old.set.pol === 'neg' ? 'neg' : 'pos' } : DEF;
+  for (const s of stds) { if (s.pol !== 'neg') s.pol = 'pos'; if (!(s.ion in IONS[s.pol])) s.ion = s.pol === 'pos' ? '[M+H]+' : '[M-H]-'; }   // ion types no longer offered
+  setSet(set); if ($('pol').value !== 'neg') $('pol').value = 'pos';
+  drawStds(); drawFiles(); drawAll();
+}
+const hot = window.claude && window.claude.hot;
+if (hot) hot.snapshot(snap);
+hot && hot.ready ? hot.ready(start) : start(hot && hot.data || {});
+}
+</script>
+<script type="text/plain" id="wsrc">
+/* Isotope pattern finder — engine (runs in a Web Worker; also loadable in Node for testing).
+ *
+ * 1. Thermo .raw reader written from the OpenTFRaw format specification (Apache-2.0,
+ *    https://github.com/Sigilweaver/OpenTFRaw). Reads only the stored centroid
+ *    ("label") peak lists of MS1 scans — the same peaks MSConvert's vendor peak
+ *    picking writes — and never loads the whole file: every read is a slice of the File.
+ * 2. Streaming mzML reader (zlib / uncompressed, 32/64-bit) as a fallback input.
+ * 3. A port of isotopehunter8 + featurebinning + the EIC regression filter from
+ *    LCMS_isotopes_pattern_search_v2_3.R (Boiteau lab), with xcms getScan/rawEIC
+ *    semantics. Per-peak partner search uses binary search instead of a full scan
+ *    of each 20 Da window, so results are identical but far faster.
+ */
+'use strict';
+
+/* ------------------------------------------------------------------ */
+/* Random-access binary cursor                                         */
+/* ------------------------------------------------------------------ */
+const BLOCK = 1 << 20;
+const td16 = new TextDecoder('utf-16le');
+
+class Cursor {
+  constructor(readAt, size) { this.readAt = readAt; this.size = size; this.base = 0; this.u8 = new Uint8Array(0); this.dv = new DataView(this.u8.buffer); this.pos = 0; }
+  seek(p) { this.pos = p; }
+  skip(n) { this.pos += n; }
+  ensure(n) {
+    if (this.pos >= this.base && this.pos + n <= this.base + this.u8.length) return;
+    if (this.pos + n > this.size) throw new Error(`Unexpected end of file at byte ${this.pos} (needed ${n})`);
+    const len = Math.min(Math.max(n, BLOCK), this.size - this.pos);
+    this.u8 = this.readAt(this.pos, len); this.base = this.pos;
+    this.dv = new DataView(this.u8.buffer, this.u8.byteOffset, this.u8.byteLength);
+  }
+  u8_() { this.ensure(1); return this.dv.getUint8(this.pos++ - this.base); }
+  u16() { this.ensure(2); const v = this.dv.getUint16(this.pos - this.base, true); this.pos += 2; return v; }
+  u32() { this.ensure(4); const v = this.dv.getUint32(this.pos - this.base, true); this.pos += 4; return v; }
+  u64() { this.ensure(8); const o = this.pos - this.base; const v = this.dv.getUint32(o, true) + this.dv.getUint32(o + 4, true) * 4294967296; this.pos += 8; return v; }
+  f32() { this.ensure(4); const v = this.dv.getFloat32(this.pos - this.base, true); this.pos += 4; return v; }
+  f64() { this.ensure(8); const v = this.dv.getFloat64(this.pos - this.base, true); this.pos += 8; return v; }
+  bytes(n) { this.ensure(n); const o = this.pos - this.base; this.pos += n; return this.u8.subarray(o, o + n); }
+  utf16(n) {
+    const b = this.bytes(n); let end = n;
+    for (let i = 0; i + 1 < n; i += 2) if (b[i] === 0 && b[i + 1] === 0) { end = i; break; }
+    return td16.decode(b.subarray(0, end));
+  }
+  pascal() {
+    const c = this.u32();
+    if (c === 0) return '';
+    if (c > 1e6) throw new Error(`Implausible string length ${c} at byte ${this.pos - 4}`);
+    return this.utf16(c * 2);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Thermo RAW                                                          */
+/* ------------------------------------------------------------------ */
+const SUPPORTED = new Set([8, 47, 57, 60, 62, 63, 64, 66]);
+
+function preambleSize(v) {
+  if (v <= 8) return 41;
+  if (v === 57 || v === 60) return 80;
+  if (v === 62) return 120;
+  if (v === 63 || v === 64) return 128;
+  return 136;
+}
+
+function readRunHeader(r, v) {
+  const s = {};
+  r.skip(8);
+  s.first = r.u32(); s.last = r.u32(); s.instLen = r.u32(); s.errLen = r.u32(); r.skip(4);
+  s.sia32 = r.u32(); s.da32 = r.u32(); r.skip(8); r.skip(4);
+  s.maxIon = r.f64(); s.lowMz = r.f64(); s.highMz = r.f64(); s.start = r.f64(); s.end = r.f64();
+  r.skip(56 + 88 + 40 + 320);           // unknown area + 3 tags
+  r.skip(13 * 520 + 16);                // 13 file names + 2 doubles
+  if (v >= 64) {
+    r.skip(8); s.ntrailer = r.u32(); s.nparams = r.u32(); s.nsegs = r.u32(); r.skip(20);
+    s.scanIndexAddr = r.u64(); s.dataAddr = r.u64(); r.u64(); r.u64(); r.u64();
+    s.trailerAddr = r.u64(); s.paramsAddr = r.u64();
+  } else {
+    s.trailerAddr = r.u32(); s.paramsAddr = r.u32(); s.ntrailer = r.u32(); s.nparams = r.u32(); s.nsegs = r.u32();
+    s.scanIndexAddr = s.sia32; s.dataAddr = s.da32;
+  }
+  return s;
+}
+
+function openThermo(readAt, size) {
+  const r = new Cursor(readAt, size);
+  // FileHeader
+  if (r.u16() !== 0xa101) throw new Error('Not a Thermo RAW file (bad magic number).');
+  if (r.utf16(18) !== 'Finnigan') throw new Error('Not a Thermo RAW file (missing Finnigan signature).');
+  r.skip(16);
+  const v = r.u32();
+  if (!SUPPORTED.has(v)) throw new Error(`Thermo RAW format version ${v} is not supported.`);
+  r.skip(8); const tag1 = r.utf16(50); const tag2 = r.utf16(50); r.skip(4); // audit start
+  r.skip(112 + 4 + 60 + 1028);
+  // SeqRow
+  r.skip(12); r.skip(12); r.skip(40);
+  const seq = [];
+  for (let i = 0; i < 14; i++) seq.push(r.pascal());
+  if (v >= 57) { r.pascal(); r.pascal(); r.skip(4); }
+  if (v >= 60) for (let i = 0; i < 15; i++) r.pascal();
+  // ASInfo
+  r.skip(24); r.pascal();
+  // RawFileInfo preamble
+  r.skip(4); const date = []; for (let i = 0; i < 8; i++) date.push(r.u16());
+  let dataAddr, rhAddrs = [];
+  if (v >= 64) {
+    r.skip(4); r.skip(4); const cc = r.u32(); r.skip(16); r.skip(760);
+    dataAddr = r.u64(); r.skip(8);
+    const n = Math.max(cc, 2);
+    for (let i = 0; i < n; i++) { rhAddrs.push(r.u64()); r.skip(8); }
+  } else {
+    r.skip(4); dataAddr = r.u32(); r.skip(16); const a1 = r.u32(); r.skip(8); const a2 = r.u32();
+    rhAddrs = [a1, a2];
+  }
+  // Pick the MS controller's RunHeader
+  let rh = null;
+  for (const a of rhAddrs) {
+    if (!a || a >= size) continue;
+    r.seek(a); let h;
+    try { h = readRunHeader(r, v); } catch (e) { continue; }
+    const isMs = v >= 64 ? (h.ntrailer > 0 || h.dataAddr === dataAddr) : (h.last >= h.first && h.nsegs > 0);
+    if (isMs) { rh = h; break; }
+  }
+  if (!rh) { r.seek(rhAddrs[0]); rh = readRunHeader(r, v); }
+  const nScans = rh.last >= rh.first ? rh.last - rh.first + 1 : 0;
+
+  // Scan index
+  const es = v >= 66 ? 88 : v >= 64 ? 80 : 72;
+  r.seek(rh.scanIndexAddr);
+  const idx = { off: new Float64Array(nScans), size: new Uint32Array(nScans), rt: new Float64Array(nScans), tic: new Float64Array(nScans), bpi: new Float64Array(nScans), bpm: new Float64Array(nScans) };
+  for (let i = 0; i < nScans; i++) {
+    const o32 = r.u32(); r.skip(16); idx.size[i] = r.u32();
+    idx.rt[i] = r.f64(); idx.tic[i] = r.f64(); idx.bpi[i] = r.f64(); idx.bpm[i] = r.f64(); r.skip(16);
+    idx.off[i] = v >= 64 ? r.u64() : o32;
+    if (v >= 66) r.skip(8);
+  }
+
+  // Scan events (one per scan): MS level and polarity from the preamble
+  const ms = new Uint8Array(nScans), pol = new Int8Array(nScans).fill(-1);
+  let nEv = 0, evNote = '';
+  try {
+    r.seek(rh.trailerAddr);
+    if (v >= 64) { r.skip(4); nEv = rh.ntrailer; } else nEv = r.u32();
+    const ps = preambleSize(v);
+    let bp = 0, bd = 0;
+    if (v >= 66 && nEv > 0) {
+      const sb = Math.max(0, rh.paramsAddr - rh.trailerAddr - 4);
+      if (sb % nEv === 0) bp = bd = Math.max(0, sb / nEv - ps);
+      else {
+        const P = 232, D = 344, num = nEv * D - sb;
+        if (num >= 0 && num % (D - P) === 0 && (num / (D - P)) * P + (nEv - num / (D - P)) * D === sb) { bp = P - ps; bd = D - ps; }
+        else bp = bd = Math.max(0, Math.floor(sb / nEv) - ps);
+      }
+    }
+    const m = Math.min(nEv, nScans);
+    for (let i = 0; i < nEv; i++) {
+      const p = r.bytes(ps);
+      const lvl = p[6], pl = p[4], dep = p[10];
+      if (i < m) { ms[i] = lvl; pol[i] = pl <= 1 ? pl : -1; }
+      if (v >= 66) r.skip(lvl <= 1 && dep !== 1 ? bp : bd);
+      else {
+        const np = r.u32(); r.skip(np * 32 + 4 + 16);
+        const npar = r.u32(); r.skip(npar * 8 + 8);
+      }
+    }
+  } catch (e) { evNote = 'Scan events could not be read; all scans were treated as MS1. (' + e.message + ')'; nEv = 0; }
+  if (nEv < nScans) { for (let i = nEv; i < nScans; i++) ms[i] = 1; if (!evNote && nScans) evNote = `Only ${nEv} of ${nScans} scan events found.`; }
+
+  const flat = rh.ntrailer === 0 || (nScans > 0 && idx.size[0] < 100);
+  return { kind: 'Thermo RAW', version: v, dataAddr, nScans, firstScan: rh.first, idx, ms, pol, flat, evNote,
+    instrument: [tag1, tag2].filter(Boolean).join(' · '), method: seq[9] || '', date };
+}
+
+/* Read MS1 centroid lists into a compact store */
+function thermoStore(raw, readAt, progress) {
+  if (raw.flat) throw new Error('This looks like a triple-quadrupole SRM file (no full-scan spectra). Use an Orbitrap full-scan file.');
+  const ids = [];
+  for (let i = 0; i < raw.nScans; i++) if (raw.ms[i] === 1 || raw.ms[i] === 0) ids.push(i);
+  const st = newStore(ids.length);
+  let noLabels = 0;
+  for (let k = 0; k < ids.length; k++) {
+    const i = ids[k];
+    const abs = raw.dataAddr + raw.idx.off[i];
+    const h = new DataView(readAt(abs, 40).slice().buffer);
+    const prof = h.getUint32(4, true), pls = h.getUint32(8, true), layout = h.getUint32(12, true);
+    let n = 0, mzs = null, its = null;
+    if (pls > 0) {
+      const p = abs + 40 + prof * 4;
+      n = new DataView(readAt(p, 4).slice().buffer).getUint32(0, true);
+      const wide = (layout & 0x10000) !== 0, w = wide ? 12 : 8;
+      if (n > 5e6) throw new Error(`Implausible peak count ${n} in scan ${raw.firstScan + i}.`);
+      const b = readAt(p + 4, n * w).slice();
+      const dv = new DataView(b.buffer);
+      mzs = new Float64Array(n); its = new Float32Array(n);
+      for (let j = 0, o = 0; j < n; j++, o += w) {
+        if (wide) { mzs[j] = dv.getFloat64(o, true); its[j] = dv.getFloat32(o + 8, true); }
+        else { mzs[j] = dv.getFloat32(o, true); its[j] = dv.getFloat32(o + 4, true); }
+      }
+    } else noLabels++;
+    pushScan(st, raw.idx.rt[i] * 60, raw.firstScan + i, raw.pol[i], mzs, its, n, raw.idx.tic[i], raw.idx.bpi[i]);
+    if (progress && (k & 63) === 0) progress(k / ids.length);
+  }
+  st.note = [raw.evNote, noLabels ? `${noLabels} MS1 scans had no stored centroids (profile-only); they are empty here.` : ''].filter(Boolean).join(' ');
+  return finishStore(st);
+}
+
+/* ------------------------------------------------------------------ */
+/* Store of MS1 centroids                                               */
+/* ------------------------------------------------------------------ */
+function newStore(nGuess) {
+  return { n: 0, rt: new Float64Array(Math.max(nGuess, 16)), scan: new Int32Array(Math.max(nGuess, 16)), pol: new Int8Array(Math.max(nGuess, 16)),
+    tic: new Float64Array(Math.max(nGuess, 16)), bpi: new Float64Array(Math.max(nGuess, 16)),
+    off: [0], mz: new Float64Array(1 << 20), it: new Float32Array(1 << 20), np: 0 };
+}
+function growS(st) {
+  const c = st.rt.length * 2;
+  for (const k of ['rt', 'scan', 'pol', 'tic', 'bpi']) { const a = new st[k].constructor(c); a.set(st[k]); st[k] = a; }
+}
+function pushScan(st, rt, scanNo, pol, mzs, its, n, tic, bpi) {
+  if (st.n >= st.rt.length) growS(st);
+  if (st.np + n > st.mz.length) {
+    let c = st.mz.length; while (c < st.np + n) c *= 2;
+    const a = new Float64Array(c); a.set(st.mz.subarray(0, st.np)); st.mz = a;
+    const b = new Float32Array(c); b.set(st.it.subarray(0, st.np)); st.it = b;
+  }
+  // centroids must be in m/z order
+  let sorted = true;
+  for (let j = 1; j < n; j++) if (mzs[j] < mzs[j - 1]) { sorted = false; break; }
+  if (!sorted) {
+    const o = Array.from({ length: n }, (_, j) => j).sort((a, b) => mzs[a] - mzs[b]);
+    const m2 = new Float64Array(n), i2 = new Float32Array(n);
+    o.forEach((q, j) => { m2[j] = mzs[q]; i2[j] = its[q]; }); mzs = m2; its = i2;
+  }
+  if (n) { st.mz.set(mzs.subarray(0, n), st.np); st.it.set(its.subarray(0, n), st.np); }
+  let t = 0, b = 0;
+  for (let j = 0; j < n; j++) { t += its[j]; if (its[j] > b) b = its[j]; }
+  st.rt[st.n] = rt; st.scan[st.n] = scanNo; st.pol[st.n] = pol;
+  st.tic[st.n] = tic != null ? tic : t; st.bpi[st.n] = bpi != null ? bpi : b;
+  st.np += n; st.n++; st.off.push(st.np);
+}
+function finishStore(st) {
+  const n = st.n;
+  return { n, rt: st.rt.slice(0, n), scan: st.scan.slice(0, n), pol: st.pol.slice(0, n), tic: st.tic.slice(0, n), bpi: st.bpi.slice(0, n),
+    off: Uint32Array.from(st.off), mz: st.mz.slice(0, st.np), it: st.it.slice(0, st.np), note: st.note || '' };
+}
+function subsetStore(S, keep) {
+  const st = newStore(S.n);
+  for (let i = 0; i < S.n; i++) if (keep(i)) {
+    const a = S.off[i], b = S.off[i + 1];
+    pushScan(st, S.rt[i], S.scan[i], S.pol[i], S.mz.subarray(a, b), S.it.subarray(a, b), b - a, S.tic[i], S.bpi[i]);
+  }
+  st.note = S.note; return finishStore(st);
+}
+
+/* ------------------------------------------------------------------ */
+/* mzML (streaming)                                                    */
+/* ------------------------------------------------------------------ */
+function b64(s) {
+  const bin = atob(s.replace(/\s+/g, '')); const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return u;
+}
+async function inflateZ(u8) {
+  if (typeof DecompressionStream === 'undefined') return require('zlib').inflateSync(u8);
+  const s = new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate'));
+  return new Uint8Array(await new Response(s).arrayBuffer());
+}
+function attr(tag, name) { const m = tag.match(new RegExp(name + '="([^"]*)"')); return m ? m[1] : null; }
+
+async function mzmlStore(readAt, size, progress) {
+  const st = newStore(4096), CH = 16 << 20, td = new TextDecoder();
+  let carry = '', pos = 0, nAll = 0;
+  const OPEN = '<spectrum ', CLOSE = '</spectrum>';
+  while (pos < size) {
+    const len = Math.min(CH, size - pos);
+    let text = carry + td.decode(readAt(pos, len), { stream: pos + len < size });
+    pos += len;
+    let i = 0;
+    for (;;) {
+      const s = text.indexOf(OPEN, i); if (s < 0) { carry = ''; break; }
+      const e = text.indexOf(CLOSE, s); if (e < 0) { carry = text.slice(s); break; }
+      const sp = text.slice(s, e); i = e + CLOSE.length; nAll++;
+      const lvl = +(sp.match(/accession="MS:1000511"[^>]*?value="(\d+)"/) || sp.match(/value="(\d+)"[^>]*?accession="MS:1000511"/) || [0, 1])[1];
+      if (lvl !== 1) continue;
+      let rt = 0;
+      const tm = sp.match(/<cvParam[^>]*accession="MS:1000016"[^>]*>/);
+      if (tm) { rt = +attr(tm[0], 'value'); const u = attr(tm[0], 'unitName') || attr(tm[0], 'unitAccession'); if (u && /min|UO:0000031/.test(u)) rt *= 60; }
+      const pol = sp.includes('MS:1000130') ? 1 : sp.includes('MS:1000129') ? 0 : -1;
+      const idm = sp.match(/\bid="[^"]*scan=(\d+)/), ixm = sp.match(/\bindex="(\d+)"/);
+      const scanNo = idm ? +idm[1] : ixm ? +ixm[1] + 1 : st.n + 1;
+      let mzs = null, its = null;
+      const re = /<binaryDataArray\b[\s\S]*?<\/binaryDataArray>/g; let m;
+      while ((m = re.exec(sp))) {
+        const blk = m[0];
+        if (/MS:100261[2-9]|MS:1002312|MS:1002313|MS:1002314|MS:100074[6-8]/.test(blk) && !/MS:1000574|MS:1000576/.test(blk))
+          throw new Error('This mzML uses numpress compression, which is not supported here. Convert without numpress, or load the .raw file directly.');
+        const isMz = blk.includes('MS:1000514'), isI = blk.includes('MS:1000515');
+        if (!isMz && !isI) continue;
+        const bm = blk.match(/<binary>([\s\S]*?)<\/binary>/);
+        let u = bm && bm[1].trim() ? b64(bm[1]) : new Uint8Array(0);
+        if (blk.includes('MS:1000574') && u.length) u = await inflateZ(u);
+        const ab = u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength);
+        const arr = blk.includes('MS:1000523') ? new Float64Array(ab) : blk.includes('MS:1000521') ? new Float32Array(ab) : blk.includes('MS:1000522') ? Float64Array.from(new BigInt64Array(ab), Number) : new Float32Array(ab);
+        if (isMz) mzs = Float64Array.from(arr); else its = Float32Array.from(arr);
+      }
+      const n = mzs && its ? Math.min(mzs.length, its.length) : 0;
+      pushScan(st, rt, scanNo, pol, mzs, its, n, null, null);
+    }
+    if (progress) progress(pos / size);
+  }
+  if (!nAll) throw new Error('No <spectrum> elements found — is this an mzML file?');
+  if (!st.n) throw new Error('No MS1 spectra found in this mzML file.');
+  st.note = ''; return finishStore(st);
+}
+
+/* ------------------------------------------------------------------ */
+/* Algorithm                                                           */
+/* ------------------------------------------------------------------ */
+const ub = (a, x, lo, hi) => { while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] <= x) lo = m + 1; else hi = m; } return lo; }; // first > x
+const lb = (a, x, lo, hi) => { while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < x) lo = m + 1; else hi = m; } return lo; };  // first >= x
+
+/* isotopehunter8: every MS1 scan, every peak above background, look for each required
+ * isotope at the expected m/z offset and intensity ratio. Window logic matches the R code. */
+function hunt(S, Y, P, prog) {
+  const n = Y.length - 1, lo = [], up = [], rlo = [], rhi = [];
+  for (let k = 1; k <= n; k++) {
+    lo.push(Y[k].mass - Y[k].mtol - Y[0].mass); up.push(Y[k].mass + Y[k].mtol - Y[0].mass);
+    rhi.push(Y[k].abund * Y[k].rtol / Y[0].abund); rlo.push(Y[k].abund / Y[k].rtol / Y[0].abund);
+  }
+  const mzint = 20, mzbuf = up[n - 1];
+  let s0 = 0; while (s0 < S.n && !(S.rt[s0] > P.t0)) s0++;
+  let s1 = S.n - 1; while (s1 >= 0 && !(S.rt[s1] < P.t1)) s1--;
+  const W = 2 + 2 * (n + 1);
+  let out = new Float64Array(W * 4096), nr = 0;
+  let M = new Float64Array(1024), I = new Float64Array(1024);
+  const hit = new Int32Array(n);
+  const test = (p, a, b, si) => {
+    const x = M[p], y = I[p];
+    for (let k = 0; k < n; k++) {
+      const xl = x + lo[k], xu = x + up[k], yl = y * rlo[k], yu = y * rhi[k];
+      let q = ub(M, xl, a, b), f = -1;
+      for (; q < b && M[q] < xu; q++) if (I[q] > yl && I[q] < yu) { f = q; break; }
+      if (f < 0) return;
+      hit[k] = f;
+    }
+    if ((nr + 1) * W > out.length) { const o2 = new Float64Array(out.length * 2); o2.set(out); out = o2; }
+    let o = nr * W; out[o++] = si; out[o++] = S.rt[si]; out[o++] = x; out[o++] = y;
+    for (let k = 0; k < n; k++) { out[o++] = M[hit[k]]; out[o++] = I[hit[k]]; }
+    nr++;
+  };
+  for (let si = s0; si <= s1; si++) {
+    if (prog && (si & 127) === 0) prog(0.7 * (si - s0) / Math.max(1, s1 - s0));
+    const a0 = S.off[si], b0 = S.off[si + 1];
+    if (b0 - a0 > M.length) { M = new Float64Array(b0 - a0); I = new Float64Array(b0 - a0); }
+    let c = 0;
+    for (let j = a0; j < b0; j++) if (S.it[j] > P.background) { M[c] = S.mz[j]; I[c] = S.it[j]; c++; }
+    if (c < 2) continue;
+    let first = M[0], last = first + mzint;
+    const top = M[c - 1];
+    while (last < top) {
+      const a = ub(M, first, 0, c), b = lb(M, last, a, c);
+      if (b - a >= 2) {
+        let fin = lb(M, last - mzbuf, a, b) - a;
+        if (fin === 0) fin = 1;                  // R: for(j in 1:0) still visits j = 1
+        for (let j = 0; j < fin; j++) test(a + j, a, b, si);
+      }
+      first = last - mzbuf; last = last + mzint;
+    }
+    const a = ub(M, first, 0, c), b = lb(M, last, a, c);
+    if (b - a >= 2) for (let j = a; j < b; j++) test(j, a, b, si);
+  }
+  return { W, n: nr, data: out.slice(0, nr * W) };
+}
+
+/* xcms rawEIC: summed intensity in [mz-w, mz+w] for scans with rt in [t0, t1] */
+function eicSlice(S, mz, w, i0, i1, out) {
+  const l = mz - w, h = mz + w;
+  for (let i = i0; i <= i1; i++) {
+    const a = S.off[i], b = S.off[i + 1];
+    let j = lb(S.mz, l, a, b), s = 0;
+    for (; j < b && S.mz[j] <= h; j++) s += S.it[j];
+    out[i - i0] = s;
+  }
+  return out;
+}
+function lmFit(y, x, n) { // lm(y ~ x): slope and R²
+  let mx = 0, my = 0;
+  for (let i = 0; i < n; i++) { mx += x[i]; my += y[i]; }
+  mx /= n; my /= n;
+  let sxx = 0, syy = 0, sxy = 0;
+  for (let i = 0; i < n; i++) { const dx = x[i] - mx, dy = y[i] - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+  if (n < 2 || sxx <= 0) return [NaN, NaN];
+  return [sxy / sxx, syy > 0 ? (sxy * sxy) / (sxx * syy) : NaN];
+}
+
+function search(S, pattern, P, prog) {
+  const t0 = performance.now();
+  const Y = pattern.filter(r => r.req === 'Y');
+  if (Y.length < 2) throw new Error('The pattern needs at least two isotopes marked Required = Y.');
+  for (const r of Y.slice(1)) if (!(r.mtol > 0) || !(r.rtol > 0)) throw new Error(`Isotope ${r.name} needs a mass tolerance and a ratio tolerance.`);
+  const H = hunt(S, Y, P, prog), W = H.W, D = H.data;
+  const tHunt = performance.now() - t0;
+  // featurebinning: sort by light intensity (desc, stable), keep the 2nd occurrence of each
+  // heavy m/z rounded to 3 decimals (R: duplicated() then !duplicated()).
+  const ord = Array.from({ length: H.n }, (_, i) => i).sort((a, b) => D[b * W + 3] - D[a * W + 3]);
+  const binned = [];
+  {
+    // Merge: walk matches from most to least intense. A match joins a feature when its light
+    // m/z is within ±tol of the feature's apex m/z and its RT lies within ±peakwidth of the
+    // feature's RT span (so a peak's tails join its apex; separate isomers stay apart).
+    // The apex (most intense scan) represents the feature; features need ≥ 2 scans.
+    const tol = P.bintol > 0 ? P.bintol : 0.002, pw = P.peakwidth, G = [], buckets = new Map();
+    for (const i of ord) {
+      const m = D[i * W + 2], t = D[i * W + 1], k = Math.floor(m / tol);
+      let g = null;
+      for (let b = k - 1; b <= k + 1 && !g; b++) for (const c of buckets.get(b) || []) {
+        if (Math.abs(c.m - m) <= tol && t >= c.t0 - pw && t <= c.t1 + pw) { g = c; break; }
+      }
+      if (g) { g.n++; if (t < g.t0) g.t0 = t; if (t > g.t1) g.t1 = t; }
+      else { g = { i, m, t0: t, t1: t, n: 1 }; G.push(g); if (!buckets.has(k)) buckets.set(k, []); buckets.get(k).push(g); }
+    }
+    for (const g of G) if (g.n >= 2) binned.push(g.i);
+  }
+  const ratio = Y[1].abund / Y[0].abund;
+  const rows = [];
+  let buf1 = new Float64Array(256), buf2 = new Float64Array(256);
+  for (let bi = 0; bi < binned.length; bi++) {
+    const i = binned[bi];
+    if (prog && (bi & 63) === 0) prog(0.7 + 0.3 * bi / binned.length);
+    const o = i * W, t = D[o + 1];
+    const i0 = lb(S.rt, t - P.peakwidth, 0, S.n), i1 = ub(S.rt, t + P.peakwidth, 0, S.n) - 1;
+    const m = i1 - i0 + 1;
+    if (m > buf1.length) { buf1 = new Float64Array(m); buf2 = new Float64Array(m); }
+    eicSlice(S, D[o + 2], P.eicw, i0, i1, buf1); eicSlice(S, D[o + 4], P.eicw, i0, i1, buf2);
+    const [slope, r2] = lmFit(buf1, buf2, m);
+    const row = { si: D[o], scan: S.scan[D[o]], rt: t, iso: [], slope: slope * ratio, r2, nScans: 0 };
+    for (let k = 0; k < Y.length; k++) row.iso.push([D[o + 2 + 2 * k], D[o + 3 + 2 * k]]);
+    row.clean = r2 > P.corr && row.slope < P.slopeHi && row.slope > P.slopeLo;
+    rows.push(row);
+  }
+  // QC scatter for all raw matches: Δm/z and light/heavy intensity ratio
+  const qd = new Float32Array(H.n), qr = new Float32Array(H.n);
+  for (let i = 0; i < H.n; i++) { const o = i * W; qd[i] = D[o + 4] - D[o + 2]; qr[i] = D[o + 3] / D[o + 5]; }
+  return { nRaw: H.n, rows, qd, qr, ms: { hunt: tHunt, total: performance.now() - t0 } };
+}
+
+function eicFull(S, mz, w) { return eicSlice(S, mz, w, 0, S.n - 1, new Float32Array(S.n)); }
+function spectrum(S, si, lo, hi) {
+  const a = S.off[si], b = S.off[si + 1], j0 = lb(S.mz, lo, a, b), j1 = ub(S.mz, hi, j0, b);
+  return { mz: S.mz.slice(j0, j1), it: S.it.slice(j0, j1) };
+}
+
+/* Synthetic demo run (clearly labeled in the UI): random background centroids plus a few
+ * Fe(III) and Cu(II) complexes with natural isotope patterns, their apo forms and 13C peaks. */
+function demoStore() {
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
+  const N = 1500, st = newStore(N), dFe = 55.9349363 - 53.939609;
+  const fe = [[614.2721, 9.2, 4e7, 561.3606], [688.3037, 13.5, 1.2e7, 635.3922], [656.2827, 17.1, 5e6, 603.3712]];
+  const cu = [[436.0802, 11.4, 2e7, 375.1662]];
+  const cu2 = [[812.0605, 15.6, 1.2e7, 812.0605 - 2 * 62.9295975 + 4 * 1.00782503]];   // dicopper complex
+  const bgM = Array.from({ length: 900 }, () => 150 + rnd() * 1050), bgT = bgM.map(() => rnd() * 1500), bgI = bgM.map(() => Math.exp(8 + rnd() * 6));
+  for (let s = 0; s < N; s++) {
+    const t = s * 1.0, pk = [];
+    const add = (m, i) => { if (i > 200) pk.push([m + gauss() * 0.00025, i * (1 + 0.04 * gauss())]); };
+    for (let k = 0; k < bgM.length; k++) { const g = Math.exp(-(((t - bgT[k]) / 25) ** 2)); add(bgM[k], bgI[k] * (0.05 + g)); }
+    for (const [m56, tm, A, apo] of fe) {
+      const g = A * Math.exp(-(((t / 60 - tm) / 0.25) ** 2));
+      add(m56, g * 0.91754); add(m56 - dFe, g * 0.05845); add(m56 + 1.0004565, g * 0.02119); add(m56 + 1.003355, g * 0.91754 * 0.3);
+      add(apo, g * 0.4); add(apo + 1.003355, g * 0.4 * 0.3);
+    }
+    for (const [m, tm, A, apo] of cu2) {
+      const g = A * Math.exp(-(((t / 60 - tm) / 0.3) ** 2));
+      add(m, g * 0.4785); add(m + 1.998192, g * 0.4265); add(m + 3.996384, g * 0.0950); add(m + 1.003355, g * 0.4785 * 0.35); add(apo, g * 0.25);
+    }
+    for (const [m63, tm, A, apo] of cu) {
+      const g = A * Math.exp(-(((t / 60 - tm) / 0.3) ** 2));
+      add(m63, g * 0.6915); add(m63 + 1.998192, g * 0.3085); add(m63 + 1.003355, g * 0.6915 * 0.25); add(apo, g * 0.3);
+    }
+    pk.sort((a, b) => a[0] - b[0]);
+    pushScan(st, t, s + 1, 1, Float64Array.from(pk, p => p[0]), Float32Array.from(pk, p => p[1]), pk.length, null, null);
+  }
+  st.note = ''; return finishStore(st);
+}
+
+/* ------------------------------------------------------------------ */
+/* Internal-standard QC (port of the lab's Thermo_QC notebook)          */
+/* ------------------------------------------------------------------ */
+/* For one standard {mz, ppm, t0, t1 (min)}: the EIC (summed MS1 centroid intensity within ±ppm)
+ * inside the RT window; apex RT and intensity (highest point). Peak width: walk out from the apex
+ * on each side to the first point below half maximum and interpolate the crossing linearly between
+ * scans (the window edge if the peak runs into it); FWHM = right crossing − left crossing. Each
+ * side has its own σ = half width at half maximum / 1.1774 (√(2 ln 2)), so a tailing peak gets a
+ * wider right side. Area: trapezoid rule (seconds) over the scans from apex − 3σ_left to
+ * apex + 3σ_right. Observed m/z = the most intense centroid within ±ppm in the apex scan. */
+function qcStandard(S, std) {
+  const tol = std.mz * std.ppm / 1e6, lo = std.mz - tol, hi = std.mz + tol;
+  const i0 = lb(S.rt, std.t0 * 60, 0, S.n), i1 = ub(S.rt, std.t1 * 60, 0, S.n) - 1, n = Math.max(0, i1 - i0 + 1);
+  const rt = new Float64Array(n), it = new Float64Array(n);
+  for (let k = 0; k < n; k++) {
+    const i = i0 + k, a = S.off[i], b = S.off[i + 1];
+    let j = lb(S.mz, lo, a, b), s = 0;
+    for (; j < b && S.mz[j] <= hi; j++) s += S.it[j];
+    rt[k] = S.rt[i] / 60; it[k] = s;
+  }
+  const out = { rt: Float32Array.from(rt), it: Float32Array.from(it), peakRt: null, fwhm: null, maxI: 0, area: 0, obsMz: null, ppm: null, apexScan: null };
+  let m = -1, mi = 0; for (let k = 0; k < n; k++) if (it[k] > mi) { mi = it[k]; m = k; }
+  if (!n || !(mi > 0)) return out;
+  const half = mi / 2;
+  let l = m; while (l > 0 && it[l - 1] >= half) l--;          // l, r: outermost points ≥ half max, contiguous with the apex
+  let r = m; while (r < n - 1 && it[r + 1] >= half) r++;
+  const tL = l > 0 ? rt[l - 1] + (half - it[l - 1]) / (it[l] - it[l - 1]) * (rt[l] - rt[l - 1]) : rt[0];
+  const tR = r < n - 1 ? rt[r] + (it[r] - half) / (it[r] - it[r + 1]) * (rt[r + 1] - rt[r]) : rt[n - 1];
+  const fwhm = tR - tL, sgL = (rt[m] - tL) / 1.1774100225154747, sgR = (tR - rt[m]) / 1.1774100225154747;
+  const w0 = rt[m] - 3 * sgL, w1 = rt[m] + 3 * sgR;
+  let area = 0, prev = -1;
+  for (let k = 0; k < n; k++) if (rt[k] >= w0 && rt[k] <= w1) { if (prev >= 0) area += (it[k] + it[prev]) / 2 * (rt[k] - rt[prev]) * 60; prev = k; }
+  const si = i0 + m, a = S.off[si], b = S.off[si + 1];
+  let best = -1; for (let j = lb(S.mz, lo, a, b); j < b && S.mz[j] <= hi; j++) if (best < 0 || S.it[j] > S.it[best]) best = j;
+  Object.assign(out, { peakRt: rt[m], fwhm, sigmaL: sgL, sigmaR: sgR, maxI: mi, area, apexScan: S.scan[si] });
+  if (best >= 0) { out.obsMz = S.mz[best]; out.ppm = (S.mz[best] - std.mz) / std.mz * 1e6; }
+  return out;
+}
+
+/* Synthetic QC batch for the demo (clearly labeled in the UI). */
+function demoQcStore(k, name) {
+  let seed = 1234 + k * 7919; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
+  const blank = /qH2O/.test(name), N = 900, st = newStore(N);
+  const shiftRt = /_S07_/.test(name) ? -1.33 : 0, ppmOff = /_S11_/.test(name) ? 4.9 : -0.3 + 0.3 * gauss();
+  const areaF = blank ? 0.003 : /_S04_/.test(name) ? 2.3 : 0.8 + 0.35 * rnd();
+  const stds = [[247.1080, 7.05, 6e7], [678.2917, 6.40, 2e7]];
+  const bgM = Array.from({ length: 260 }, () => 120 + rnd() * 880), bgT = bgM.map(() => rnd() * 15), bgI = bgM.map(() => Math.exp(9 + rnd() * 5));
+  for (let s = 0; s < N; s++) {
+    const t = s / N * 15, pk = [];
+    for (let i = 0; i < bgM.length; i++) { const g = Math.exp(-(((t - bgT[i]) / 0.6) ** 2)); const v = bgI[i] * (0.03 + g) * (1 + 0.1 * gauss()); if (v > 500) pk.push([bgM[i] + gauss() * 0.0003, v]); }
+    for (const [mz, tr, A] of stds) {
+      const tt = blank ? 5 + rnd() * 3 : tr + shiftRt, g = A * areaF * Math.exp(-(((t - tt) / 0.025) ** 2));
+      if (g > 300) pk.push([mz * (1 + (ppmOff + 0.2 * gauss()) * 1e-6), g * (1 + 0.03 * gauss())]);
+    }
+    pk.sort((a, b) => a[0] - b[0]);
+    let tic = 0; for (const p of pk) tic += p[1];
+    pushScan(st, t * 60, s + 1, 1, Float64Array.from(pk, p => p[0]), Float32Array.from(pk, p => p[1]), pk.length, tic * 3, null);
+  }
+  st.note = ''; return finishStore(st);
+}
+
+/* ------------------------------------------------------------------ */
+/* Worker plumbing                                                     */
+/* ------------------------------------------------------------------ */
+async function openAny(readAt, size, name, progress) {
+  const head = readAt(0, Math.min(size, 64));
+  const isRaw = head[0] === 0x01 && head[1] === 0xa1;
+  if (isRaw) {
+    const raw = openThermo(readAt, size);
+    const S = thermoStore(raw, readAt, progress);
+    const d = raw.date, acq = d && d[0] > 1990 ? Date.UTC(d[0], d[1] - 1, d[3], d[4], d[5], d[6], d[7]) : null;   // instrument wall-clock time
+    return { S, info: { kind: `Thermo RAW v${raw.version}`, instrument: raw.instrument, nScans: raw.nScans, firstScan: raw.firstScan, acq } };
+  }
+  const txt = new TextDecoder().decode(readAt(0, Math.min(size, 4096)));
+  if (/<mzML|<indexedmzML/.test(txt)) {
+    const S = await mzmlStore(readAt, size, progress), head2 = new TextDecoder().decode(readAt(0, Math.min(size, 1 << 20)));
+    const ts = (head2.match(/<run\b[^>]*startTimeStamp="([^"]+)"/) || [])[1], acq = ts ? Date.parse(ts.replace(/Z$|[+-]\d\d:\d\d$/, '') + 'Z') : null;
+    return { S, info: { kind: 'mzML', instrument: '', nScans: null, acq: isFinite(acq) ? acq : null } };
+  }
+  if (/<mzXML/.test(txt)) throw new Error('mzXML is not supported. Load the .raw file directly, or convert to mzML.');
+  throw new Error(`${name}: not a Thermo .raw or mzML file.`);
+}
+
+const API = { Cursor, openThermo, thermoStore, mzmlStore, openAny, search, hunt, eicFull, spectrum, subsetStore, lmFit, demoStore, qcStandard, demoQcStore };
+if (typeof module === 'object' && module.exports) module.exports = API;
+
+if (typeof self !== 'undefined' && typeof importScripts === 'function') {
+  let S0 = null, Spol = {};
+  const store = p => p === 'all' || p == null ? S0 : (Spol[p] ||= subsetStore(S0, i => S0.pol[i] === (p === 'pos' ? 1 : 0)));
+  self.onmessage = async ev => {
+    const { id, cmd } = ev.data;
+    try {
+      if (cmd === 'open') {
+        const f = ev.data.file, t = performance.now();
+        let S, info;
+        if (ev.data.demoQc) { S = demoQcStore(ev.data.demoQc.k, ev.data.demoQc.name); info = { kind: 'Synthetic demo', instrument: '', nScans: S.n, acq: Date.UTC(2026, 9, 22, 8) + ev.data.demoQc.k * 1800e3 }; }
+        else if (!f) { S = demoStore(); info = { kind: 'Synthetic demo', instrument: '', nScans: S.n }; }
+        else {
+          const frs = new FileReaderSync();
+          const readAt = (o, n) => new Uint8Array(frs.readAsArrayBuffer(f.slice(o, o + n)));
+          ({ S, info } = await openAny(readAt, f.size, f.name, p => self.postMessage({ id, progress: p })));
+        }
+        S0 = S; Spol = {};
+        let np = 0, nn = 0; for (let i = 0; i < S.n; i++) { if (S.pol[i] === 1) np++; else if (S.pol[i] === 0) nn++; }
+        const rt = Float32Array.from(S.rt), tic = Float32Array.from(S.tic);
+        self.postMessage({ id, ok: { ...info, nMS1: S.n, nPeaks: S.mz.length, rt, tic, nPos: np, nNeg: nn, note: S.note, ms: performance.now() - t } }, [rt.buffer, tic.buffer]);
+      } else if (cmd === 'qcfile') {
+        // QC page: read one file, compute every standard and the MS1 TIC, then release the data
+        const f = ev.data.file, t = performance.now();
+        let S, info;
+        if (ev.data.demoQc) { S = demoQcStore(ev.data.demoQc.k, ev.data.demoQc.name); info = { kind: 'Synthetic demo', acq: Date.UTC(2026, 9, 22, 8) + ev.data.demoQc.k * 1800e3 }; }
+        else {
+          const frs = new FileReaderSync();
+          const readAt = (o, n) => new Uint8Array(frs.readAsArrayBuffer(f.slice(o, o + n)));
+          ({ S, info } = await openAny(readAt, f.size, f.name, p => self.postMessage({ id, progress: p })));
+        }
+        const p = ev.data.polarity;
+        let nOther = 0;
+        if (p === 'pos' || p === 'neg') { const want = p === 'pos' ? 1 : 0, n0 = S.n; S = subsetStore(S, i => S.pol[i] === want || S.pol[i] === -1); nOther = n0 - S.n; }   // scans of unknown polarity are kept
+        if (nOther) S.note = [S.note, `${nOther} ${p === 'pos' ? 'negative' : 'positive'}-mode scans skipped`].filter(Boolean).join(' ');
+        const res = ev.data.standards.map(s => qcStandard(S, s));
+        const rt = Float32Array.from(S.rt, x => x / 60), tic = Float32Array.from(S.tic);
+        self.postMessage({ id, ok: { info: { ...info, nMS1: S.n, note: S.note, ms: performance.now() - t }, rt, tic, res } }, [rt.buffer, tic.buffer, ...res.flatMap(x => [x.rt.buffer, x.it.buffer])]);
+        S = null;
+      } else if (cmd === 'qc') {
+        const S = store(ev.data.polarity), res = ev.data.standards.map(s => qcStandard(S, s));
+        self.postMessage({ id, ok: res }, res.flatMap(x => [x.rt.buffer, x.it.buffer]));
+      } else if (cmd === 'search') {
+        const S = store(ev.data.params.polarity), R = search(S, ev.data.pattern, ev.data.params, p => self.postMessage({ id, progress: p }));
+        self.postMessage({ id, ok: R }, [R.qd.buffer, R.qr.buffer]);
+      } else if (cmd === 'eic') {
+        const S = store(ev.data.polarity), rt = Float32Array.from(S.rt);
+        const eics = ev.data.masses.map(m => eicFull(S, m, ev.data.w));
+        self.postMessage({ id, ok: { rt, eics } }, [rt.buffer, ...eics.map(e => e.buffer)]);
+      } else if (cmd === 'spectrum') {
+        const S = store(ev.data.polarity), sp = spectrum(S, ev.data.si, ev.data.lo, ev.data.hi);
+        self.postMessage({ id, ok: sp });
+      }
+    } catch (e) { self.postMessage({ id, err: e && e.message ? e.message : String(e) }); }
+  };
+}
+
+</script>
+</body>
+</html>
