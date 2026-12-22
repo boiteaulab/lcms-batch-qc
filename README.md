@@ -31,10 +31,10 @@ Internal standards are set by formula and ion type; m/z is calculated from exact
 
 | Mode | Standard | Formula | Ion | m/z | RT window |
 |---|---|---|---|---|---|
-| Positive | D2-biotin (on) | C10H14D2N2O3S | [M+H]+ | 247.10799 | 5–8 min |
-| Positive | Vitamin B12 (off) | C63H88CoN14O14P | [M+2H]2+ | 678.29098 | 5–8 min |
-| Negative | D2-biotin (on) | C10H14D2N2O3S | [M−H]− | 245.09344 | 5–8 min |
-| Negative | Vitamin B12 (off) | C63H88CoN14O14P | [M−H]− | 1353.56012 | 5–8 min |
+| Positive | D2-biotin (on) | C10H14D2N2O3S | [M+H]+ | 247.10799 | 5–15 min |
+| Positive | Vitamin B12 (off) | C63H88CoN14O14P | [M+2H]2+ | 678.29098 | 5–15 min |
+| Negative | D2-biotin (on) | C10H14D2N2O3S | [M−H]− | 245.09344 | 5–15 min |
+| Negative | Vitamin B12 (off) | C63H88CoN14O14P | [M−H]− | 1353.56012 | 5–15 min |
 
 Run order comes from the number at the end of the file name (`…_44.raw`) by default; blanks are
 files whose name contains `qH2O`. Both can be changed in the page.
