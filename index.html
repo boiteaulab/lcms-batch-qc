@@ -136,7 +136,7 @@ aside h2 small{font:500 12px Inter,sans-serif;color:var(--mut)}
   <section>
     <h2>Settings</h2>
     <div class="prm">
-      <label class="w2">Run order<i class="ti" data-tip="ord" tabindex="0" role="button">i</i><select id="ord"><option value="name">From file name (…_N.raw)</option><option value="acq">Acquisition time in the file</option><option value="load">Order files were added</option></select></label>
+      <label class="w2">Run order<i class="ti" data-tip="ord" tabindex="0" role="button">i</i><select id="ord"><option value="acq" selected>Acquisition time in the file</option><option value="name">From file name (…_N.raw)</option><option value="load">Order files were added</option></select></label>
       <label>Blank name contains<i class="ti" data-tip="blk" tabindex="0" role="button">i</i><input id="blk" type="text" value="qH2O"></label>
       <label>Outlier rule: IQR ×<i class="ti" data-tip="iqr" tabindex="0" role="button">i</i><input id="iqr" type="number" step="0.1" min="0.5" max="10" value="1.5"></label>
       <label class="chk w2"><input id="exb" type="checkbox"> Leave blanks out of the outlier statistics<i class="ti" data-tip="exb" tabindex="0" role="button">i</i></label>
@@ -229,7 +229,7 @@ table.qt{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric
     </div>
     <p class="hint" id="xmsg" style="margin:0 0 6px"></p>
     <div class="tw"><table class="qt" id="qt"><thead></thead><tbody></tbody></table></div>
-    <p class="hint">Red cells are outside the IQR fences. Click a row, a legend entry or a point to highlight that run in every plot; click again to clear.</p>
+    <p class="hint">Red cells are outside the IQR fences. Click a row, a legend entry or a point to highlight that run in every plot; click again to clear. Drag a box on any plot to zoom both axes; double-click or Reset to restore.</p>
   </section>
 
   <section id="s-box" hidden>
@@ -256,6 +256,11 @@ table.qt{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric
     <div class="panel"><canvas id="cTic" height="340"></canvas><div class="leg" id="legTic"></div></div>
   </section>
 
+  <section id="s-pres" hidden>
+    <h2 id="presT">Pump pressure</h2>
+    <div class="panel"><canvas id="cPres" height="300"></canvas><div class="leg" id="legPres"></div></div>
+  </section>
+
 <style>
 .proc{border-top:1px solid var(--line);padding-top:14px}
 .proc h2{font-size:20px;margin-bottom:4px}
@@ -276,7 +281,7 @@ table.qt{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric
       <li><b>Measure peak width and area</b><span>From the apex, the EIC is followed outward to the first scan below half maximum on each side, and the crossing is interpolated linearly; FWHM is the distance between the two crossings. Each side gets its own σ = half width / 1.1774, so tailing peaks get a wider right side. Peak area is the trapezoid integral (intensity × s) from apex − 3σ(left) to apex + 3σ(right), which holds 99.7% of a Gaussian peak.</span></li>
       <li><b>Measure the mass error</b><span>In the apex scan, the most intense centroid within ± ppm is the observed m/z. Mass error = (observed − target) / target × 10⁶ ppm.</span></li>
       <li><b>Order runs and flag outliers</b><span>Runs are numbered by the Run order setting, and files whose name contains the blank text are marked as blanks. Then, for each standard and each of RT, mass error and peak area, a run is flagged when its value falls below Q1 − k·IQR or above Q3 + k·IQR of the batch (quartiles by linear interpolation; blanks left out if that option is ticked). Changing these settings recalculates at once, without reading the files again.</span></li>
-      <li><b>Plot and export</b><span>The TIC is the summed MS1 intensity of every scan of the chosen polarity over the whole run. All plots, the table and the CSV, PDF and HTML exports show the numbers from steps 2–5.</span></li>
+      <li><b>Plot and export</b><span>The TIC is the summed MS1 intensity of every scan of the chosen polarity over the whole run. If a .raw file also recorded the LC pump pressure, it is plotted against time, averaged over 1-second bins. All plots, the table and the CSV, PDF and HTML exports show the numbers from steps 2–5.</span></li>
     </ol>
     <p class="fine hint">Supported: Thermo RAW format versions 57–66 and mzML (zlib or uncompressed).</p>
   </section>
@@ -326,11 +331,11 @@ const LAB = [
   { pol: 'neg', name: 'D2-biotin', formula: 'C10H14D2N2O3S', ion: '[M-H]-', ppm: 5, t0: 5, t1: 15, on: true, lab: true },
   { pol: 'neg', name: 'Vitamin B12 (cyanocobalamin)', formula: 'C63H88CoN14O14P', ion: '[M-H]-', ppm: 5, t0: 5, t1: 15, on: false, lab: true },
 ];
-const DEF = { ord: 'name', blk: 'qH2O', iqr: 1.5, pol: 'pos', exb: false };
+const DEF = { ord: 'acq', blk: 'qH2O', iqr: 1.5, pol: 'pos', exb: false };
 
 /* ---------------- state ---------------- */
 let files = [], stds = [], R = null, cur = 0, hi = null, onlyOut = false, sortKey = 'ro', sortDir = 1, uid = 0, running = false;
-const snap = () => ({ ver: 2, set: readSet(true), stds });
+const snap = () => ({ ver: 3, set: readSet(true), stds });
 const save = () => { try { localStorage.setItem('qc-state2', JSON.stringify(snap())); } catch (e) {} };
 
 /* ---------------- worker pool ---------------- */
@@ -438,10 +443,10 @@ const TIPS = {
   ppm: ['Mass tolerance (± ppm)', 'Half-width of the mass window used to build the EIC and to find the observed m/z: target ± target × ppm / 10⁶. Wider windows tolerate calibration drift but can pick up neighbouring ions; narrower ones can miss a drifted signal.', 'Above 0, up to 100. Typical for an Orbitrap: 3–10 ppm.', '5 ppm'],
   t0: ['RT window start (min)', 'Start of the retention-time window. Only scans inside the window are read and searched for the peak. Leave baseline on both sides: a peak cut off by the window gets a truncated width and area.', '0 up to the run length, and lower than "RT to".', '5 min'],
   t1: ['RT window end (min)', 'End of the retention-time window. Only scans inside the window are read and searched for the peak.', 'Higher than "RT from", up to the run length.', '15 min'],
-  ord: ['Run order', 'How runs are numbered on the trend plots and in the table. From file name: the number after the last underscore, before the extension (…_12.raw = run 12); files without one get no run number. Acquisition time: sorted by the start time stored in each file. Order added: the order the files were dropped in.', 'One of the three options.', 'From file name'],
+  ord: ['Run order', 'How runs are numbered on the trend plots and in the table. Acquisition time: sorted by the start time stored in each file. From file name: the number after the last underscore, before the extension (…_12.raw = run 12); files without one get no run number. Order added: the order the files were dropped in.', 'One of the three options.', 'Acquisition time'],
   blk: ['Blank name', 'Files whose name contains this text are treated as blanks: hollow points and dashed lines on the trend plots, and optionally left out of the outlier statistics. Plain text, not case sensitive.', 'Any text; leave empty to mark no blanks.', 'qH2O'],
   iqr: ['Outlier multiplier k', 'For each standard and each metric (RT, mass error, peak area), a run is flagged when its value is below Q1 − k·IQR or above Q3 + k·IQR of the batch. Lower k flags more runs.', '0.5–10. 1.5 is the usual Tukey rule; 3 flags only extreme runs. Needs about 5 or more runs to be meaningful.', '1.5'],
-  exb: ['Leave blanks out', 'When ticked, blanks are not used to calculate the quartiles and are never flagged. Use it when blanks carry no internal standard, since their near-zero values would otherwise widen the spread.', 'On or off.', 'off (blanks included, as in the lab notebook)'],
+  exb: ['Leave blanks out', 'When ticked, blanks are not used to calculate the quartiles and are never flagged. Use it when blanks carry no internal standard, since their near-zero values would otherwise widen the spread.', 'On or off.', 'off'],
 };
 const tipEl = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'tip', role: 'tooltip', hidden: true }));
 function tipHtml(k) { const t = TIPS[k]; return t ? `<b>${esc(t[0])}</b>\n${esc(t[1])}\nRange: ${esc(t[2])}${t[3] ? `\nDefault: ${esc(t[3])}` : ''}` : ''; }
@@ -497,7 +502,7 @@ $('run').addEventListener('click', async () => {
   if (!act.length) { $('runinfo').textContent = `Tick at least one ${polNow() === 'pos' ? 'positive' : 'negative'}-mode standard with a valid formula or m/z, a ppm tolerance and an RT window.`; return; }
   if (!files.length) return;
   lockUi(true); R = null; hi = null;
-  for (const id of ['empty', 'res', 's-eic', 's-tab', 's-box', 's-trend', 's-tic']) $(id).hidden = true;
+  for (const id of ['empty', 'res', 's-eic', 's-tab', 's-box', 's-trend', 's-tic', 's-pres']) $(id).hidden = true;
   $('busy').hidden = false; $('runinfo').textContent = '';
   const set = readSet(), t = performance.now();
   const std = act.map(s => ({ name: s.name, formula: (s.formula || '').trim(), ion: ionLabel(s), mz: stdMz(s), ppm: s.ppm, t0: s.t0, t1: s.t1 }));
@@ -562,10 +567,10 @@ function analyse() {
 function drawAll() {
   const has = !!R && R.files.length > 0;
   $('empty').hidden = has;
-  for (const id of ['res', 's-eic', 's-tab', 's-box', 's-trend', 's-tic']) $(id).hidden = !has;
+  for (const id of ['res', 's-eic', 's-tab', 's-box', 's-trend', 's-tic', 's-pres']) $(id).hidden = !has;
   if (!has) { if (R) $('empty').querySelector('p').textContent = 'None of the files could be read; see the file list for the reasons.'; return; }
   $('tabs').innerHTML = R.per.map((p, i) => `<button role="tab" type="button" aria-selected="${i === cur}" data-std="${i}"><b>${esc(p.s.name)} ${esc(p.s.ion)}</b><span>m/z ${p.s.mz.toFixed(4)} · ${p.rows.filter(x => x.any).length} flagged</span></button>`).join('');
-  drawSummary(); drawEic(); drawTable(); drawBoxes(); drawTrends(); drawTic();
+  drawSummary(); drawEic(); drawTable(); drawBoxes(); drawTrends(); drawTic(); drawPres();
 }
 $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-std]'); if (!b) return; cur = +b.dataset.std; drawAll(); });
 
@@ -582,14 +587,14 @@ function drawSummary() {
     `<div><b>${fmt(med(det.map(x => x.r.ppm)), 2)}</b><span>median mass error, ppm</span></div>` +
     `<div><b>${fmt(rsd, 0)}%</b><span>peak area RSD (non-blank runs)</span></div>`;
   const noOrd = R.files.filter(F => F.ro == null);
-  $('notes').textContent = `${R.set.pol === 'neg' ? 'Negative' : 'Positive'} mode. Target ${P.s.formula ? P.s.formula + ' ' + P.s.ion + ', ' : ''}m/z ${P.s.mz.toFixed(5)} ± ${P.s.ppm} ppm, RT ${P.s.t0}–${P.s.t1} min. Blanks: file names containing “${R.set.blk}”${R.set.exb ? ' (left out of the outlier statistics)' : ' (included in the outlier statistics, as in the lab notebook)'}.`;
+  $('notes').textContent = `${R.set.pol === 'neg' ? 'Negative' : 'Positive'} mode. Target ${P.s.formula ? P.s.formula + ' ' + P.s.ion + ', ' : ''}m/z ${P.s.mz.toFixed(5)} ± ${P.s.ppm} ppm, RT ${P.s.t0}–${P.s.t1} min. Blanks: file names containing “${R.set.blk}”${R.set.exb ? ' (left out of the outlier statistics)' : ' (included in the outlier statistics)'}.`;
 }
 
 function setHi(id) { hi = hi === id ? null : id; drawAll(); }
 function legend(el) {
   el.innerHTML = R.files.map(F => `<button type="button" data-hi="${F.id}" aria-pressed="${hi === F.id}"><i style="background:${F.color}"></i>${esc(F.name.replace(/\.(raw|mzml)$/i, ''))}</button>`).join('');
 }
-for (const id of ['legEic', 'legTic']) $(id).addEventListener('click', e => { const b = e.target.closest('[data-hi]'); if (b) setHi(+b.dataset.hi); });
+for (const id of ['legEic', 'legTic', 'legPres']) $(id).addEventListener('click', e => { const b = e.target.closest('[data-hi]'); if (b) setHi(+b.dataset.hi); });
 const lb = (a, x) => { let lo = 0, h = a.length; while (lo < h) { const m = (lo + h) >> 1; if (a[m] < x) lo = m + 1; else h = m; } return lo; };
 function nearestTrace(list, xv, yv, g) {   // list: [{F, x, y}] → closest trace to the cursor, in screen units
   let best = null, bd = Infinity;
@@ -618,6 +623,17 @@ function drawTic() {
     hover: (xv, yv, g) => { const b = nearestTrace(list, xv, yv, g); return b ? `${b.t.F.name} · ${b.t.x[b.j].toFixed(2)} min · ${fmtI(b.t.y[b.j])}` : ''; },
     click: (xv, yv, g) => { const b = nearestTrace(list, xv, yv, g); if (b) setHi(b.t.F.id); } });
   legend($('legTic'));
+}
+function drawPres() {
+  const list = R.files.filter(F => F.out.pres).map(F => ({ F, x: F.out.pres.t, y: F.out.pres.y }));
+  $('s-pres').hidden = !list.length;
+  if (!list.length) return;
+  const P0 = R.files.find(F => F.out.pres).out.pres, unit = P0.unit ? ` (${P0.unit})` : '';
+  let x0 = Infinity, x1 = -Infinity; for (const t of list) if (t.x.length) { x0 = Math.min(x0, t.x[0]); x1 = Math.max(x1, t.x[t.x.length - 1]); }
+  plotK($('cPres'), { series: lineSeries(list), x: [x0, x1], xl: 'Time (min)', yl: 'Pressure' + unit,
+    hover: (xv, yv, g) => { const b = nearestTrace(list, xv, yv, g); return b ? `${b.t.F.name} · ${b.t.x[b.j].toFixed(2)} min · ${b.t.y[b.j].toFixed(1)}${P0.unit ? ' ' + P0.unit : ''}` : ''; },
+    click: (xv, yv, g) => { const b = nearestTrace(list, xv, yv, g); if (b) setHi(b.t.F.id); } });
+  legend($('legPres'));
 }
 const METRICS = [
   { k: 'rt', fit: true, box: 'bRt', tr: 'tRt', yl: 'RT (min)', v: x => x.r.peakRt, col: 'rgba(116,192,252,.5)', f: v => v.toFixed(3) + ' min' },
@@ -778,7 +794,7 @@ function draw(cv, opt = {}) {
   cv._geom = { L, T, pw, ph, x0, x1, y0, y1, ylog: !!S.ylog };
   if (cv._ui) cv._ui.rb.disabled = cv._ui.ob.disabled = !cv._zoom;
 }
-/* Zoom: drag = zoom time/m/z axis (y rescales to the data in view); Shift+drag = box zoom;
+/* Zoom: drag a box = zoom both axes to it (a nearly flat drag zooms the x-axis only, and y rescales to the data in view);
  * pinch or Ctrl/⌘+scroll = zoom around the cursor; buttons zoom out / reset; double-click resets.
  * Plots with the same spec.link (the EICs) share their x-axis zoom. */
 function setZoom(cv, z, fromLink) {
@@ -798,13 +814,13 @@ function zoomable(cv) {
   const toY = py => { const g = G(), f = g.y0 + (g.T + g.ph - py) / g.ph * (g.y1 - g.y0); return f; }; // log10 units when ylog
   const clampX = v => Math.max(G().L, Math.min(G().L + G().pw, v)), clampY = v => Math.max(G().T, Math.min(G().T + G().ph, v));
   let drag = null;
-  cv.addEventListener('pointerdown', e => { if (e.button !== 0 || !G()) return; const [x, y] = pos(e); if (x < G().L || x > G().L + G().pw) return; drag = { x, y, shift: e.shiftKey, id: e.pointerId }; });
+  cv.addEventListener('pointerdown', e => { if (e.button !== 0 || !G()) return; const [x, y] = pos(e); if (x < G().L || x > G().L + G().pw) return; drag = { x, y, id: e.pointerId }; });
   cv.addEventListener('pointermove', e => {
     const g = G(); if (!g) return; const [x, y] = pos(e);
     if (drag) {
       if (!cv.hasPointerCapture(drag.id) && Math.abs(x - drag.x) > 3) cv.setPointerCapture(drag.id);
       const a = clampX(Math.min(x, drag.x)), b = clampX(Math.max(x, drag.x));
-      const t = drag.shift ? clampY(Math.min(y, drag.y)) : g.T, h = drag.shift ? clampY(Math.max(y, drag.y)) - t : g.ph;
+      const flat = Math.abs(y - drag.y) <= 6, t = flat ? g.T : clampY(Math.min(y, drag.y)), h = flat ? g.ph : clampY(Math.max(y, drag.y)) - t;
       Object.assign(box.style, { left: a + 'px', top: t + 'px', width: (b - a) + 'px', height: h + 'px' }); box.hidden = b - a < 4;
     }
     if (x >= g.L && x <= g.L + g.pw && y >= g.T && y <= g.T + g.ph) {
@@ -819,7 +835,7 @@ function zoomable(cv) {
     const [x, y] = pos(e), a = clampX(Math.min(x, d.x)), b = clampX(Math.max(x, d.x));
     if (b - a < 6) return;                         // a click: do nothing
     const z = { x: [toX(a), toX(b)] };
-    if (d.shift && Math.abs(y - d.y) > 6) { const p = clampY(Math.max(y, d.y)), q = clampY(Math.min(y, d.y)); z.y = [toY(p), toY(q)]; }
+    if (Math.abs(y - d.y) > 6) { const p = clampY(Math.max(y, d.y)), q = clampY(Math.min(y, d.y)); if (q < p) z.y = [toY(p), toY(q)]; }
     setZoom(cv, z);
   };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
@@ -836,9 +852,11 @@ function zoomable(cv) {
   }, { passive: false });
   cv._ui.rb.addEventListener('click', () => setZoom(cv, null));
   cv._ui.ob.addEventListener('click', () => {
-    const g = G(), S = cv._spec, c = (g.x0 + g.x1) / 2, h = g.x1 - g.x0;
-    if (2 * h >= S.x[1] - S.x[0]) return setZoom(cv, null);
-    setZoom(cv, { x: [Math.max(S.x[0], c - h), Math.min(S.x[1], c + h)] });
+    const g = G(), S = cv._spec, z0 = cv._zoom || {}, c = (g.x0 + g.x1) / 2, h = g.x1 - g.x0, z = {};
+    if (z0.x && 2 * h < S.x[1] - S.x[0]) z.x = [Math.max(S.x[0], c - h), Math.min(S.x[1], c + h)];
+    if (z0.y) { const m = (z0.y[0] + z0.y[1]) / 2, k = z0.y[1] - z0.y[0]; cv._zoom = z.x ? { x: z.x } : null; draw(cv); const f = G();   // full y range of the data in view
+      if (2 * k < f.y1 - f.y0) z.y = [Math.max(f.y0, m - k), Math.min(f.y1, m + k)]; }
+    setZoom(cv, z.x || z.y ? z : null);
   });
 }
 function spark(cv, x, y) {
@@ -905,6 +923,7 @@ $('xRep').addEventListener('click', async e => {
         <h3>Trends over the run order</h3>${img('tRt')}${img('tPpm')}${img('tArea')}<p>${esc($('trendNote').textContent)}</p><h3>Results</h3>${tab}`;
     }
     body += `<h2>Total ion chromatograms</h2>${img('cTic')}`;
+    if (!$('s-pres').hidden) body += `<h2>${esc($('presT').textContent)}</h2>${img('cPres')}`;
     cur = keep; hi = keepHi; EXPORT = false; drawAll();
     const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>LC-MS batch QC report</title><style>body{font:13px/1.45 system-ui,sans-serif;max-width:980px;margin:24px auto;padding:0 16px;color:#0b1020}h1{color:#7a0019}h2{border-top:3px solid #ffcc33;padding-top:8px;margin-top:36px}img{width:100%;display:block;margin:4px 0}.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}table{border-collapse:collapse;width:100%;font-size:11px}td,th{border-bottom:1px solid #d3dbf3;padding:3px 5px;text-align:right}td:nth-child(2),th:nth-child(2){text-align:left}td.f{background:#fff0f0;color:#c92a2a;font-weight:600}.flags{color:#c92a2a;font-weight:600}.sum{color:#4b5675}</style></head><body>
       <h1>LC-MS batch QC report</h1><p>Generated ${new Date().toLocaleString()} · ${R.set.pol === 'neg' ? 'negative' : 'positive'} mode · ${R.files.length} runs · run order ${esc($('ord').selectedOptions[0].text)} · blanks: names containing “${esc(R.set.blk)}” · outliers: IQR × ${R.set.iqr}${R.set.exb ? ', blanks excluded' : ''}.</p>
@@ -998,6 +1017,7 @@ async function buildPdf() {
     doc.addPage(); y = M;
     doc.setFillColor(...GOLD); doc.rect(M, y, CW, 1.2, 'F'); y += 4;
     text('Total ion chromatograms (MS1)', 14, { bold: true, color: MAROON, gap: 2 }); img('cTic', CW, 70);
+    if (!$('s-pres').hidden) { text($('presT').textContent, 12, { bold: true, color: MAROON, gap: 2 }); img('cPres', CW, 60); }
     text('Files: ' + R.files.map(F => F.name).join(', '), 7, { color: MUT, gap: 3 });
     const pdfSafe = t => t.replace(/σ/g, 'sigma').replace(/−/g, '-').replace(/⁶/g, '^6').replace(/√/g, 'sqrt').replace(/≥/g, '>=').replace(/≤/g, '<=');
     text('Data processing steps', 9, { bold: true, color: MAROON, gap: 1.5 });
@@ -1024,6 +1044,7 @@ function start(d) {
     if (old && Array.isArray(old.stds)) for (const s of old.stds) if (!s.lab) stds.push({ pol: 'pos', formula: '', ion: '[M+H]+', ...s });
   }
   const set = st && st.set ? st.set : old && old.set ? { ...old.set, pol: old.set.pol === 'neg' ? 'neg' : 'pos' } : DEF;
+  if (!(st && st.ver >= 3) && set.ord === 'name') set.ord = 'acq';   // run-order default changed from file name to acquisition time
   for (const s of stds) { if (s.pol !== 'neg') s.pol = 'pos'; if (!(s.ion in IONS[s.pol])) s.ion = s.pol === 'pos' ? '[M+H]+' : '[M-H]-'; }
   for (const s of stds) if (s.lab && +s.t0 === 5 && +s.t1 === 8) s.t1 = 15;   // lab default window changed from 5–8 to 5–15 min   // ion types no longer offered
   setSet(set); if ($('pol').value !== 'neg') $('pol').value = 'pos';
@@ -1125,7 +1146,8 @@ function openThermo(readAt, size) {
   r.skip(16);
   const v = r.u32();
   if (!SUPPORTED.has(v)) throw new Error(`Thermo RAW format version ${v} is not supported.`);
-  r.skip(8); const tag1 = r.utf16(50); const tag2 = r.utf16(50); r.skip(4); // audit start
+  const ftLo = r.u32(), ftHi = r.u32(), created = ftHi ? (ftHi * 4294967296 + ftLo) / 1e4 - 11644473600000 : null;   // audit start: file creation, Windows FILETIME
+  const tag1 = r.utf16(50); const tag2 = r.utf16(50); r.skip(4);
   r.skip(112 + 4 + 60 + 1028);
   // SeqRow
   r.skip(12); r.skip(12); r.skip(40);
@@ -1157,6 +1179,21 @@ function openThermo(readAt, size) {
     if (isMs) { rh = h; break; }
   }
   if (!rh) { r.seek(rhAddrs[0]); rh = readRunHeader(r, v); }
+  // Other devices (LC pump, UV, column oven…): one channel each, labelled after their RunHeader
+  const devices = [];
+  if (v >= 64) for (const a of rhAddrs) {
+    if (!a || a >= size) continue;
+    try {
+      r.seek(a); const h = readRunHeader(r, v);
+      if (h.ntrailer > 0 || h.dataAddr === rh.dataAddr || !(h.last >= h.first) || h.scanIndexAddr <= a || h.scanIndexAddr >= size) continue;
+      const txt = td16.decode(readAt(a, Math.min(16384, size - a)));
+      const runs = (txt.match(/[ -~\u00b0\u00b5]{3,}/g) || []).filter(t => !/^[A-Za-z]:\\/.test(t)).slice(0, 8);
+      const i0 = runs.indexOf('C#000'), name = i0 >= 0 ? runs[i0 + 1] : '';
+      if (!name || /\s/.test(name)) continue;
+      const lab = runs.find(t => t.startsWith(name + ' '));
+      devices.push({ name, unit: lab ? lab.slice(name.length + 1) : '', n: h.last - h.first + 1, indexAddr: h.scanIndexAddr, dataAddr: h.dataAddr, start: h.start, end: h.end });
+    } catch (e) { /* not a readable device */ }
+  }
   const nScans = rh.last >= rh.first ? rh.last - rh.first + 1 : 0;
 
   // Scan index
@@ -1184,12 +1221,13 @@ function openThermo(readAt, size) {
       // at the end of the event block. (Fixed-ratio guesses alone misread e.g. Q Exactive top-N
       // files, whose MS1/MS2 records are 208/232 bytes: these average to a whole number.)
       const sb = Math.max(0, rh.paramsAddr - rh.trailerAddr - 4), end = base + sb;
-      const sig = Array.from(readAt(base, 4));
+      const EV = readAt(base, sb);                 // the whole event block in one read (one read per record is slow in browsers)
+      const sig = Array.from(EV.subarray(0, 4));
       const startsAt = off => {
         if (off === end) return true;
         if (off + 16 > end) return false;
-        const q = readAt(off, 16);
-        return q[0] === sig[0] && q[1] === sig[1] && q[2] === sig[2] && q[3] === sig[3] && q[4] <= 1 && q[6] <= 8 && q[10] <= 1;
+        const q = EV.subarray(off - base, off - base + 16);
+        return q[0] === sig[0] && q[1] <= 1 && q[2] === sig[2] && q[3] === sig[3] && q[4] <= 1 && q[6] <= 8 && q[10] <= 1;   // byte 1 differs between MS1 and MS2 records on some instruments
       };
       const guesses = [];
       if (sb % nEv === 0) guesses.push(sb / nEv);
@@ -1197,7 +1235,8 @@ function openThermo(readAt, size) {
       const size = { p: 0, d: 0 };
       let off = base, ok = true;
       for (let i = 0; i < nEv && ok; i++) {
-        const p = readAt(off, ps), cls = p[6] <= 1 && p[10] !== 1 ? 'p' : 'd';
+        if (off + ps > end) { ok = false; break; }
+        const p = EV.subarray(off - base, off - base + ps), cls = p[6] <= 1 && p[10] !== 1 ? 'p' : 'd';
         if (i < nScans) { ms[i] = p[6]; pol[i] = p[4] <= 1 ? p[4] : -1; }
         if (!size[cls]) {
           const cands = guesses.concat(Array.from({ length: 256 }, (_, k) => ps + 4 * k));
@@ -1235,11 +1274,56 @@ function openThermo(readAt, size) {
   if (nEv < nScans) { for (let i = nEv; i < nScans; i++) ms[i] = 1; if (!evNote && nScans) evNote = `Only ${nEv} of ${nScans} scan events found.`; }
 
   const flat = rh.ntrailer === 0 || (nScans > 0 && idx.size[0] < 100);
-  return { kind: 'Thermo RAW', version: v, dataAddr, nScans, firstScan: rh.first, idx, ms, pol, flat, evNote,
+  return { kind: 'Thermo RAW', version: v, devices, created, dataAddr, nScans, firstScan: rh.first, idx, ms, pol, flat, evNote,
     instrument: [tag1, tag2].filter(Boolean).join(' · '), method: seq[9] || '', date };
 }
 
 /* Read MS1 centroid lists into a compact store */
+/* LC pump pressure, if the .raw file recorded it as a device channel (e.g. Vanquish "Pump_Pressure", bar).
+ * Each point has a 72-byte index entry: time (min) at byte 32 and value at byte 56. Points are averaged
+ * into 1-second bins for plotting. Returns null when there is no pressure channel or it does not decode. */
+function readPressure(raw, readAt) {
+  const d = raw.devices && (raw.devices.find(x => /pump/i.test(x.name) && /press/i.test(x.name)) || raw.devices.find(x => /press/i.test(x.name)));
+  if (!d || raw.version < 66 || d.n < 2) return null;
+  const E = 72, n = d.n, t = new Float64Array(n), y = new Float64Array(n), CH = 14563;   // ~1 MB per read
+  for (let i = 0; i < n; i += CH) {
+    const m = Math.min(CH, n - i), b = readAt(d.indexAddr + i * E, m * E), dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    for (let k = 0; k < m; k++) { t[i + k] = dv.getFloat64(k * E + 32, true); y[i + k] = dv.getFloat64(k * E + 56, true); }
+  }
+  const tol = 0.02 * (d.end - d.start) + 0.01;
+  if (!(Math.abs(t[0] - d.start) <= tol && Math.abs(t[n - 1] - d.end) <= tol)) return null;
+  for (let i = 1; i < n; i++) if (!(t[i] >= t[i - 1]) || !isFinite(y[i])) return null;
+  const bt = [], by = []; let s0 = 0, st = 0, c = 0, bin = Math.floor(t[0] * 60), lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const b = Math.floor(t[i] * 60);
+    if (b !== bin && c) { bt.push(st / c); by.push(s0 / c); s0 = st = c = 0; bin = b; }
+    s0 += y[i]; st += t[i]; c++; if (y[i] < lo) lo = y[i]; if (y[i] > hi) hi = y[i];
+  }
+  if (c) { bt.push(st / c); by.push(s0 / c); }
+  return { name: d.name, unit: d.unit, n, min: lo, max: hi, t: Float32Array.from(bt), y: Float32Array.from(by) };
+}
+
+/* Synthetic pump pressure for the demo batch: gradient-shaped trace, slow drift over the batch, one run with a spike. */
+function demoPressure(k, name) {
+  const n = 30 * 60, t = new Float32Array(n), y = new Float32Array(n);
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const m = i / 60, B = m < 2 ? 0.05 : m < 20 ? 0.05 + 0.9 * (m - 2) / 18 : m < 24 ? 0.95 : 0.05;   // %B
+    let p = 180 + 260 * B * (1 - B) * 4 * 0.5 + 120 * (1 - B) + 0.6 * k + 1.5 * Math.sin(i / 7);
+    if (/_S11_/.test(name) && m > 12 && m < 13.5) p += 35 * Math.sin((m - 12) / 1.5 * Math.PI);
+    t[i] = m; y[i] = p; lo = Math.min(lo, p); hi = Math.max(hi, p);
+  }
+  return { name: 'Pump_Pressure', unit: 'bar', n, min: lo, max: hi, t, y, demo: true };
+}
+
+/* Acquisition start: the run date stored by the instrument, or, when that field is empty (e.g. Orbitrap IQ-X /
+ * Xcalibur 4.x files), the file-creation time in the file header. */
+function acqTime(raw) {
+  const d = raw.date;
+  if (d && d[0] > 1990) return Date.UTC(d[0], d[1] - 1, d[3], d[4], d[5], d[6], d[7]);   // instrument wall-clock time
+  return raw.created && raw.created > Date.UTC(1990, 0) && raw.created < Date.UTC(2100, 0) ? raw.created : null;
+}
+
 function thermoStore(raw, readAt, progress, select) {   // select(i): optional, read only these scans
   if (raw.flat) throw new Error('This looks like a triple-quadrupole SRM file (no full-scan spectra). Use an Orbitrap full-scan file.');
   const ids = [];
@@ -1622,7 +1706,7 @@ async function openAny(readAt, size, name, progress) {
   if (isRaw) {
     const raw = openThermo(readAt, size);
     const S = thermoStore(raw, readAt, progress);
-    const d = raw.date, acq = d && d[0] > 1990 ? Date.UTC(d[0], d[1] - 1, d[3], d[4], d[5], d[6], d[7]) : null;   // instrument wall-clock time
+    const acq = acqTime(raw);   // instrument wall-clock time
     return { S, info: { kind: `Thermo RAW v${raw.version}`, instrument: raw.instrument, nScans: raw.nScans, firstScan: raw.firstScan, acq } };
   }
   const txt = new TextDecoder().decode(readAt(0, Math.min(size, 4096)));
@@ -1635,7 +1719,7 @@ async function openAny(readAt, size, name, progress) {
   throw new Error(`${name}: not a Thermo .raw or mzML file.`);
 }
 
-const API = { Cursor, openThermo, thermoStore, mzmlStore, openAny, search, hunt, eicFull, spectrum, subsetStore, lmFit, demoStore, qcStandard, demoQcStore };
+const API = { Cursor, openThermo, readPressure, acqTime, thermoStore, mzmlStore, openAny, search, hunt, eicFull, spectrum, subsetStore, lmFit, demoStore, qcStandard, demoQcStore };
 if (typeof module === 'object' && module.exports) module.exports = API;
 
 if (typeof self !== 'undefined' && typeof importScripts === 'function') {
@@ -1663,7 +1747,7 @@ if (typeof self !== 'undefined' && typeof importScripts === 'function') {
         const f = ev.data.file, t = performance.now();
         let S, info;
         const p = ev.data.polarity, stdl = ev.data.standards, want = p === 'pos' ? 1 : p === 'neg' ? 0 : null;
-        let rt, tic, nMS1, nOther = 0;
+        let rt, tic, nMS1, nOther = 0, pres = null;
         const frs = f ? new FileReaderSync() : null, readAt = f ? (o, n) => new Uint8Array(frs.readAsArrayBuffer(f.slice(o, o + n))) : null;
         const head = f ? readAt(0, Math.min(f.size, 64)) : null;
         if (f && head[0] === 0x01 && head[1] === 0xa1) {
@@ -1676,17 +1760,18 @@ if (typeof self !== 'undefined' && typeof importScripts === 'function') {
           S = thermoStore(raw, readAt, q => self.postMessage({ id, progress: q }), i => pol(i) && inWin(i));
           const all = []; for (let i = 0; i < raw.nScans; i++) if (ms1(i)) { if (pol(i)) all.push(i); else nOther++; }
           rt = Float32Array.from(all, i => raw.idx.rt[i]); tic = Float32Array.from(all, i => raw.idx.tic[i]); nMS1 = all.length;
-          const d = raw.date, acq = d && d[0] > 1990 ? Date.UTC(d[0], d[1] - 1, d[3], d[4], d[5], d[6], d[7]) : null;
+          const acq = acqTime(raw);
           info = { kind: `Thermo RAW v${raw.version}`, instrument: raw.instrument, acq };
+          try { pres = readPressure(raw, readAt); } catch (e) { pres = null; }
         } else {
-          if (ev.data.demoQc) { S = demoQcStore(ev.data.demoQc.k, ev.data.demoQc.name); info = { kind: 'Synthetic demo', acq: Date.UTC(2026, 9, 22, 8) + ev.data.demoQc.k * 1800e3 }; }
+          if (ev.data.demoQc) { S = demoQcStore(ev.data.demoQc.k, ev.data.demoQc.name); pres = demoPressure(ev.data.demoQc.k, ev.data.demoQc.name); info = { kind: 'Synthetic demo', acq: Date.UTC(2026, 9, 22, 8) + ev.data.demoQc.k * 1800e3 }; }
           else ({ S, info } = await openAny(readAt, f.size, f.name, q => self.postMessage({ id, progress: q })));
           if (want != null) { const n0 = S.n; S = subsetStore(S, i => S.pol[i] === want || S.pol[i] === -1); nOther = n0 - S.n; }
           rt = Float32Array.from(S.rt, x => x / 60); tic = Float32Array.from(S.tic); nMS1 = S.n;
         }
         if (nOther) S.note = [S.note, `${nOther} ${p === 'pos' ? 'negative' : 'positive'}-mode scans skipped`].filter(Boolean).join(' ');
         const res = stdl.map(s => qcStandard(S, s));
-        self.postMessage({ id, ok: { info: { ...info, nMS1, nRead: S.n, note: S.note, ms: performance.now() - t }, rt, tic, res } }, [rt.buffer, tic.buffer, ...res.flatMap(x => [x.rt.buffer, x.it.buffer])]);
+        self.postMessage({ id, ok: { info: { ...info, nMS1, nRead: S.n, note: S.note, ms: performance.now() - t }, rt, tic, res, pres } }, [rt.buffer, tic.buffer, ...res.flatMap(x => [x.rt.buffer, x.it.buffer]), ...(pres ? [pres.t.buffer, pres.y.buffer] : [])]);
         S = null;
       } else if (cmd === 'qc') {
         const S = store(ev.data.polarity), res = ev.data.standards.map(s => qcStandard(S, s));
