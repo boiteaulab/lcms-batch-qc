@@ -40,6 +40,7 @@ header .steps b{display:inline-grid;place-items:center;width:20px;height:20px;bo
 aside{border-right:1px solid var(--line);padding:16px;display:grid;gap:18px;align-content:start;background:var(--pale)}
 @media(max-width:900px){aside{border-right:0;border-bottom:1px solid var(--line)}}
 aside h2{font-size:17px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+aside h2:has(.ti){justify-content:flex-start;align-items:center;gap:0}
 aside h2 small{font:500 12px Inter,sans-serif;color:var(--mut)}
 .drop{border:2px dashed var(--blue);border-radius:8px;padding:14px;text-align:center;background:var(--bg);margin-top:8px}
 .drop.on{background:color-mix(in srgb,var(--blue) 12%,var(--bg))}
@@ -58,6 +59,12 @@ aside h2 small{font:500 12px Inter,sans-serif;color:var(--mut)}
 .bar i{display:block;height:100%;background:var(--blue);width:0}
 .x{float:right;border:0;background:none;color:var(--mut);font-size:18px;line-height:1;padding:0 2px;min-height:0}
 .hint{font-size:12px;color:var(--mut);margin:6px 0 0}
+.ti{display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;border:1px solid currentColor;font:600 10px/1 Inter,sans-serif;font-style:normal;color:var(--mut);margin-left:4px;vertical-align:1px;cursor:help;flex:none}
+.ti:hover,.ti:focus-visible,.ti[aria-expanded=true]{background:var(--maroon);border-color:var(--maroon);color:#fff}
+#tip{position:fixed;z-index:50;max-width:320px;background:var(--ink);color:var(--bg);border-top:3px solid var(--gold);border-radius:6px;padding:9px 11px;font:400 12.5px/1.45 Inter,sans-serif;white-space:pre-line;box-shadow:0 6px 24px rgba(0,0,0,.25);pointer-events:none}
+#tip b{color:var(--gold);font-weight:600}
+@media(prefers-color-scheme:dark){#tip b{color:var(--maroon)}}
+:root[data-theme=dark] #tip b{color:var(--maroon)}:root[data-theme=light] #tip b{color:var(--gold)}
 </style>
 <div class="wrap">
 <aside>
@@ -79,6 +86,7 @@ aside h2 small{font:500 12px Inter,sans-serif;color:var(--mut)}
 .stds{display:grid;gap:6px;margin-top:8px}
 .std{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
 .std .top{display:flex;gap:8px;align-items:center}
+.std label .ti{display:inline-grid}
 .std .top input[type=checkbox]{width:18px;height:18px;accent-color:var(--blue);flex:none}
 .std .top input[type=text]{flex:1;font-weight:600;border:1px solid transparent;border-radius:4px;padding:3px 4px;background:transparent;font-size:14px}
 .std .top input[type=text]:hover,.std .top input[type=text]:focus{border-color:var(--line)}
@@ -92,7 +100,9 @@ aside h2 small{font:500 12px Inter,sans-serif;color:var(--mut)}
 .std .ion{font-size:12px;color:var(--mut);margin-top:4px}
 .std .ion b{color:var(--ink);font-weight:600}
 .std .bad{color:var(--bad)}
-.std label{display:grid;gap:1px;font-size:11px;color:var(--mut)}
+.std label{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:1px 0;font-size:11px;color:var(--mut)}
+.std label>input,.std label>select{grid-column:1/-1}
+.std label .ti{justify-self:start}
 .std .grid input{font-size:15px;color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:5px 6px;background:var(--bg);width:100%}
 </style>
 <style>
@@ -101,7 +111,7 @@ aside h2 small{font:500 12px Inter,sans-serif;color:var(--mut)}
 .mode button[aria-pressed=true]{background:var(--blue);color:#fff}
 </style>
   <section>
-    <h2>Ionization mode</h2>
+    <h2>Ionization mode<i class="ti" data-tip="pol" tabindex="0" role="button">i</i></h2>
     <div class="mode" role="group" aria-label="Ionization mode"><button type="button" data-pol="pos" aria-pressed="true">Positive (+)</button><button type="button" data-pol="neg" aria-pressed="false">Negative (−)</button></div>
     <input type="hidden" id="pol" value="pos">
   </section>
@@ -115,19 +125,21 @@ aside h2 small{font:500 12px Inter,sans-serif;color:var(--mut)}
 
 <style>
 .prm{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px;margin-top:8px}
-.prm label{display:grid;gap:2px;font-size:12px;color:var(--mut)}
+.prm label{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:2px 0;font-size:12px;color:var(--mut)}
+.prm label>input,.prm label>select{grid-column:1/-1}
+.prm label .ti{justify-self:start}
 .prm input,.prm select{font-size:16px;color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:7px 8px;background:var(--bg);min-height:40px;width:100%}
 .prm .w2{grid-column:span 2}
-.prm .chk{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--ink)}
+.prm .chk{display:flex!important;gap:8px;align-items:center;font-size:13px;color:var(--ink)}
 .prm .chk input{width:18px;height:18px;min-height:0;accent-color:var(--blue)}
 </style>
   <section>
     <h2>Settings</h2>
     <div class="prm">
-      <label class="w2">Run order<select id="ord"><option value="name">From file name (…_N.raw)</option><option value="acq">Acquisition time in the file</option><option value="load">Order files were added</option></select></label>
-      <label>Blank name contains<input id="blk" type="text" value="qH2O"></label>
-      <label>Outlier rule: IQR ×<input id="iqr" type="number" step="0.1" min="0.5" value="1.5"></label>
-      <label class="chk w2"><input id="exb" type="checkbox"> Leave blanks out of the outlier statistics</label>
+      <label class="w2">Run order<i class="ti" data-tip="ord" tabindex="0" role="button">i</i><select id="ord"><option value="name">From file name (…_N.raw)</option><option value="acq">Acquisition time in the file</option><option value="load">Order files were added</option></select></label>
+      <label>Blank name contains<i class="ti" data-tip="blk" tabindex="0" role="button">i</i><input id="blk" type="text" value="qH2O"></label>
+      <label>Outlier rule: IQR ×<i class="ti" data-tip="iqr" tabindex="0" role="button">i</i><input id="iqr" type="number" step="0.1" min="0.5" max="10" value="1.5"></label>
+      <label class="chk w2"><input id="exb" type="checkbox"> Leave blanks out of the outlier statistics<i class="ti" data-tip="exb" tabindex="0" role="button">i</i></label>
     </div>
     <div class="row" style="margin-top:12px"><button class="btn pri" id="run" type="button" style="flex:1">Run QC</button><button class="btn" id="reset" type="button">Defaults</button></div>
     <p class="hint" id="runinfo"></p>
@@ -245,13 +257,29 @@ table.qt{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric
   </section>
 
 <style>
-footer{font-size:12px;color:var(--mut);border-top:1px solid var(--line);padding-top:12px}
-footer p{margin:0 0 6px;max-width:100ch}
+.proc{border-top:1px solid var(--line);padding-top:14px}
+.proc h2{font-size:20px;margin-bottom:4px}
+.proc>p{margin:0 0 10px;font-size:13px;color:var(--mut);max-width:100ch}
+.proc ol{list-style:none;counter-reset:st;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px}
+.proc li{counter-increment:st;display:grid;grid-template-columns:28px 1fr;align-content:start;gap:2px 10px;background:var(--pale);border:1px solid var(--line);border-left:4px solid var(--maroon);border-radius:6px;padding:10px 12px;font-size:13px}
+.proc li::before{content:counter(st);grid-row:span 2;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--gold);color:var(--maroon);font:600 13px "Space Grotesk",sans-serif}
+.proc li b{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;font-size:14px}
+.proc li span{color:var(--mut);line-height:1.45}
+.proc .fine{font-size:12px;margin:10px 0 0}
 </style>
-  <footer>
-    <p><b>How each number is made.</b> EIC: summed MS1 centroid intensity within ±ppm of the standard's m/z, inside its RT window. Peak RT and max intensity: the EIC's highest point. FWHM: the distance between the half-maximum crossings on either side of the apex, found by walking out from the apex to the first scan below half maximum and interpolating linearly between scans (the window edge if the peak runs into it). Each side has its own σ = half width at half maximum / 1.1774, so tailing peaks get a wider right side. Peak area: trapezoid rule, in intensity·s, over the scans from apex − 3σ(left) to apex + 3σ(right). Observed m/z and mass error: the most intense centroid within ±ppm in the apex scan. Outliers: values below Q1 − k·IQR or above Q3 + k·IQR, for RT, mass error and area separately. The TIC is the summed MS1 signal of each scan.</p>
-    <p>Supported: Thermo RAW format versions 57–66 and mzML (zlib or uncompressed). Files are read in your browser and never uploaded.</p>
-  </footer>
+  <section class="proc" id="s-steps" aria-labelledby="procT">
+    <h2 id="procT">Data processing steps</h2>
+    <p>What happens to each file when you press Run QC, in order. Steps 1–4 run for each file and standard; steps 5–6 use the whole batch.</p>
+    <ol id="steps">
+      <li><b>Read the files</b><span>Every file is read in your browser and never uploaded. For Thermo .raw files the scan index is read first, then only the MS1 scans of the chosen polarity whose retention time falls inside a standard&#x27;s RT window are decoded, so each window must cover the whole peak. mzML files are decoded in full and filtered the same way. MS2 and other scan types are skipped.</span></li>
+      <li><b>Extract the EIC and find the apex</b><span>For each MS1 scan in the RT window, the intensities of all centroids within ± ppm of the standard&#x27;s m/z are summed. The highest point of this extracted ion chromatogram gives the peak RT and max intensity. An EIC with no signal is reported as not detected (dashes, peak area 0).</span></li>
+      <li><b>Measure peak width and area</b><span>From the apex, the EIC is followed outward to the first scan below half maximum on each side, and the crossing is interpolated linearly; FWHM is the distance between the two crossings. Each side gets its own σ = half width / 1.1774, so tailing peaks get a wider right side. Peak area is the trapezoid integral (intensity × s) from apex − 3σ(left) to apex + 3σ(right), which holds 99.7% of a Gaussian peak.</span></li>
+      <li><b>Measure the mass error</b><span>In the apex scan, the most intense centroid within ± ppm is the observed m/z. Mass error = (observed − target) / target × 10⁶ ppm.</span></li>
+      <li><b>Order runs and flag outliers</b><span>Runs are numbered by the Run order setting, and files whose name contains the blank text are marked as blanks. Then, for each standard and each of RT, mass error and peak area, a run is flagged when its value falls below Q1 − k·IQR or above Q3 + k·IQR of the batch (quartiles by linear interpolation; blanks left out if that option is ticked). Changing these settings recalculates at once, without reading the files again.</span></li>
+      <li><b>Plot and export</b><span>The TIC is the summed MS1 intensity of every scan of the chosen polarity over the whole run. All plots, the table and the CSV, PDF and HTML exports show the numbers from steps 2–5.</span></li>
+    </ol>
+    <p class="fine hint">Supported: Thermo RAW format versions 57–66 and mzML (zlib or uncompressed).</p>
+  </section>
 </main>
 </div>
 
@@ -361,13 +389,14 @@ function drawStds() {
     if (s.pol !== p) return '';
     const hasF = !!(s.formula && s.formula.trim()), mz = stdMz(s);
     return `<div class="std"><div class="top"><input type="checkbox" data-on="${i}" ${s.on ? 'checked' : ''} aria-label="Use ${esc(s.name)}">
-    <input type="text" data-k="${i},name" value="${esc(s.name)}" aria-label="Standard name">${s.lab ? '<span class="tag">Lab</span>' : `<button class="x" data-del="${i}" type="button" aria-label="Remove ${esc(s.name)}">×</button>`}</div>
-    <div class="grid"><label class="w6">Formula (neutral)<input type="text" data-k="${i},formula" value="${esc(s.formula || '')}" placeholder="e.g. C10H16N2O3S" spellcheck="false"></label>
-    <label class="w3">Ion<select data-k="${i},ion">${Object.keys(IONS[p]).map(k => `<option ${k === s.ion ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
-    <label class="w3">m/z<input type="number" step="0.0001" data-k="${i},mz" value="${hasF ? (isFinite(mz) ? mz.toFixed(4) : '') : (s.mz || '')}" ${hasF ? 'readonly tabindex="-1"' : ''} aria-label="m/z${hasF ? ' (calculated)' : ''}"></label>
-    <label>± ppm<input type="number" step="0.5" min="0" data-k="${i},ppm" value="${s.ppm}"></label><label>RT from<input type="number" step="0.1" data-k="${i},t0" value="${s.t0}"></label><label>RT to<input type="number" step="0.1" data-k="${i},t1" value="${s.t1}"></label></div>
+    <input type="text" data-k="${i},name" value="${esc(s.name)}" aria-label="Standard name"><i class="ti" data-tip="std" tabindex="0" role="button">i</i>${s.lab ? '<span class="tag">Lab</span>' : `<button class="x" data-del="${i}" type="button" aria-label="Remove ${esc(s.name)}">×</button>`}</div>
+    <div class="grid"><label class="w6">Formula (neutral)<i class="ti" data-tip="formula" tabindex="0" role="button">i</i><input type="text" data-k="${i},formula" value="${esc(s.formula || '')}" placeholder="e.g. C10H16N2O3S" spellcheck="false"></label>
+    <label class="w3">Ion<i class="ti" data-tip="ion" tabindex="0" role="button">i</i><select data-k="${i},ion">${Object.keys(IONS[p]).map(k => `<option ${k === s.ion ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+    <label class="w3">m/z<i class="ti" data-tip="mz" tabindex="0" role="button">i</i><input type="number" step="0.0001" data-k="${i},mz" value="${hasF ? (isFinite(mz) ? mz.toFixed(4) : '') : (s.mz || '')}" ${hasF ? 'readonly tabindex="-1"' : ''} aria-label="m/z${hasF ? ' (calculated)' : ''}"></label>
+    <label>± ppm<i class="ti" data-tip="ppm" tabindex="0" role="button">i</i><input type="number" step="0.5" min="0.1" max="100" data-k="${i},ppm" value="${s.ppm}"></label><label>RT from<i class="ti" data-tip="t0" tabindex="0" role="button">i</i><input type="number" step="0.1" min="0" data-k="${i},t0" value="${s.t0}"></label><label>RT to<i class="ti" data-tip="t1" tabindex="0" role="button">i</i><input type="number" step="0.1" min="0" data-k="${i},t1" value="${s.t1}"></label></div>
     <div class="ion">${ionLine(s)}</div></div>`;
   }).join('') || '<p class="hint">No standards for this mode yet.</p>';
+  if (typeof describeTips === 'function') describeTips($('stds'));
 }
 function ionLine(s) {
   const hasF = !!(s.formula && s.formula.trim()), mz = stdMz(s);
@@ -397,6 +426,52 @@ $('sadd').addEventListener('click', () => {
 });
 $('sreset').addEventListener('click', () => { const p = polNow(); stds = stds.filter(s => !(s.lab && s.pol === p)); stds = LAB.filter(s => s.pol === p).map(s => ({ ...s })).concat(stds); drawStds(); save(); });
 for (const b of document.querySelectorAll('.mode button')) b.addEventListener('click', () => { if (running) return; $('pol').value = b.dataset.pol; drawStds(); save(); });
+
+
+/* ---------------- setting descriptions (hover / focus) ---------------- */
+const TIPS = {
+  pol: ['Ionization mode', 'Which ions are measured. Only MS1 scans of this polarity are read, and the standards list switches to this mode.', 'Positive or Negative: the mode the batch was acquired in.', 'Positive'],
+  std: ['Internal standard', 'Tick the box to measure this standard in every run; untick standards that were not spiked into this batch. The name is only a label for tabs, tables and reports.', 'At least one ticked standard is needed to run QC; the name can be any text.', 'D2-biotin ticked'],
+  formula: ['Formula (neutral)', 'Neutral molecular formula used to calculate the exact m/z from the most abundant isotope of each element.', 'Element symbols with counts; brackets allowed; D = deuterium, e.g. C10H14D2N2O3S or Ca(NO3)2. Leave empty to type the m/z yourself.', 'lab standards preset'],
+  ion: ['Ion type', 'How the standard is ionized: m/z = (M + adduct mass) / charge, with the proton mass 1.007276 and electron mass 0.000549. Used only when a formula is given.', 'Positive: [M+H]+, [M+2H]2+, [M]+. Negative: [M-H]-, [M-2H]2-, [M]-.', '[M+H]+ / [M-H]-'],
+  mz: ['Target m/z', 'Centre of the mass window. Calculated from the formula and ion type (read-only) when a formula is given; otherwise type it in.', 'Above 0 and inside the MS1 scan range of the method; give at least 4 decimals.', 'calculated'],
+  ppm: ['Mass tolerance (± ppm)', 'Half-width of the mass window used to build the EIC and to find the observed m/z: target ± target × ppm / 10⁶. Wider windows tolerate calibration drift but can pick up neighbouring ions; narrower ones can miss a drifted signal.', 'Above 0, up to 100. Typical for an Orbitrap: 3–10 ppm.', '5 ppm'],
+  t0: ['RT window start (min)', 'Start of the retention-time window. Only scans inside the window are read and searched for the peak. Leave baseline on both sides: a peak cut off by the window gets a truncated width and area.', '0 up to the run length, and lower than "RT to".', '5 min'],
+  t1: ['RT window end (min)', 'End of the retention-time window. Only scans inside the window are read and searched for the peak.', 'Higher than "RT from", up to the run length.', '15 min'],
+  ord: ['Run order', 'How runs are numbered on the trend plots and in the table. From file name: the number after the last underscore, before the extension (…_12.raw = run 12); files without one get no run number. Acquisition time: sorted by the start time stored in each file. Order added: the order the files were dropped in.', 'One of the three options.', 'From file name'],
+  blk: ['Blank name', 'Files whose name contains this text are treated as blanks: hollow points and dashed lines on the trend plots, and optionally left out of the outlier statistics. Plain text, not case sensitive.', 'Any text; leave empty to mark no blanks.', 'qH2O'],
+  iqr: ['Outlier multiplier k', 'For each standard and each metric (RT, mass error, peak area), a run is flagged when its value is below Q1 − k·IQR or above Q3 + k·IQR of the batch. Lower k flags more runs.', '0.5–10. 1.5 is the usual Tukey rule; 3 flags only extreme runs. Needs about 5 or more runs to be meaningful.', '1.5'],
+  exb: ['Leave blanks out', 'When ticked, blanks are not used to calculate the quartiles and are never flagged. Use it when blanks carry no internal standard, since their near-zero values would otherwise widen the spread.', 'On or off.', 'off (blanks included, as in the lab notebook)'],
+};
+const tipEl = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'tip', role: 'tooltip', hidden: true }));
+function tipHtml(k) { const t = TIPS[k]; return t ? `<b>${esc(t[0])}</b>\n${esc(t[1])}\nRange: ${esc(t[2])}${t[3] ? `\nDefault: ${esc(t[3])}` : ''}` : ''; }
+function showTip(host) {
+  const h = tipHtml(host.dataset.tip); if (!h) return;
+  tipEl.innerHTML = h; tipEl.hidden = false;
+  const r = host.getBoundingClientRect(), w = tipEl.offsetWidth, ht = tipEl.offsetHeight, vw = innerWidth, vh = innerHeight;
+  let x = Math.min(Math.max(8, r.left), vw - w - 8), y = r.bottom + 6;
+  if (y + ht > vh - 8) y = Math.max(8, r.top - ht - 6);
+  tipEl.style.left = x + 'px'; tipEl.style.top = y + 'px';
+}
+const hideTip = () => { tipEl.hidden = true; };
+let tipHost = null, tipPinned = null;
+const setExp = (el, on) => el && el.setAttribute('aria-expanded', on ? 'true' : 'false');
+function openTip(h) { if (tipHost && tipHost !== h) setExp(tipHost, false); tipHost = h; showTip(h); setExp(h, true); }
+function closeTip() { if (tipHost) setExp(tipHost, false); tipHost = null; tipPinned = null; hideTip(); }
+document.addEventListener('pointerover', e => { if (e.pointerType === 'touch') return; const h = e.target.closest('.ti[data-tip]'); if (h) openTip(h); });
+document.addEventListener('pointerout', e => { if (e.pointerType === 'touch') return; const h = e.target.closest('.ti[data-tip]'); if (h && h !== tipPinned && !h.contains(e.relatedTarget) && document.activeElement !== h) closeTip(); });
+document.addEventListener('focusin', e => { const h = e.target.closest('.ti[data-tip]'); h ? openTip(h) : closeTip(); });
+document.addEventListener('focusout', e => { if (e.target === tipHost && tipHost !== tipPinned) closeTip(); });
+document.addEventListener('click', e => {
+  const h = e.target.closest('.ti[data-tip]');
+  if (h) { e.preventDefault(); e.stopPropagation(); if (tipPinned === h) closeTip(); else { openTip(h); tipPinned = h; } return; }   // tap/click pins it (touch screens)
+  if (tipPinned) closeTip();
+}, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeTip(); else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.ti[data-tip]')) { e.preventDefault(); e.target.click(); } });
+addEventListener('scroll', () => closeTip(), true);
+function describeTips(root) {   // screen readers: the same text as an accessible description
+  for (const h of root.querySelectorAll('.ti[data-tip]')) { const t = TIPS[h.dataset.tip]; if (!t) continue; h.setAttribute('aria-label', `About ${t[0]}`); h.setAttribute('aria-expanded', 'false'); h.setAttribute('aria-description', `${t[1]} Range: ${t[2]}${t[3] ? ` Default: ${t[3]}.` : ''}`); }
+}
 
 /* ---------------- settings ---------------- */
 function readSet(raw) {
@@ -924,7 +999,9 @@ async function buildPdf() {
     doc.setFillColor(...GOLD); doc.rect(M, y, CW, 1.2, 'F'); y += 4;
     text('Total ion chromatograms (MS1)', 14, { bold: true, color: MAROON, gap: 2 }); img('cTic', CW, 70);
     text('Files: ' + R.files.map(F => F.name).join(', '), 7, { color: MUT, gap: 3 });
-    text('How each number is made: ' + plain($('main').querySelector('footer p').innerHTML).replace(/^How each number is made\.\s*/, '').replace(/σ/g, 'sigma'), 7, { color: MUT });
+    const pdfSafe = t => t.replace(/σ/g, 'sigma').replace(/−/g, '-').replace(/⁶/g, '^6').replace(/√/g, 'sqrt').replace(/≥/g, '>=').replace(/≤/g, '<=');
+    text('Data processing steps', 9, { bold: true, color: MAROON, gap: 1.5 });
+    [...document.querySelectorAll('#steps li')].forEach((li, k) => text(`${k + 1}. ${pdfSafe(li.querySelector('b').textContent)}. ${pdfSafe(li.querySelector('span').textContent)}`, 7, { color: MUT, gap: 1.2 }));
   } finally { cur = keep; hi = keepHi; EXPORT = false; drawAll(); }
   const n = doc.getNumberOfPages();
   for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...MUT); doc.text('LC-MS batch QC', M, H - 6); doc.text(`Page ${i} of ${n}`, W - M, H - 6, { align: 'right' }); }
@@ -950,7 +1027,7 @@ function start(d) {
   for (const s of stds) { if (s.pol !== 'neg') s.pol = 'pos'; if (!(s.ion in IONS[s.pol])) s.ion = s.pol === 'pos' ? '[M+H]+' : '[M-H]-'; }
   for (const s of stds) if (s.lab && +s.t0 === 5 && +s.t1 === 8) s.t1 = 15;   // lab default window changed from 5–8 to 5–15 min   // ion types no longer offered
   setSet(set); if ($('pol').value !== 'neg') $('pol').value = 'pos';
-  drawStds(); drawFiles(); drawAll();
+  drawStds(); drawFiles(); drawAll(); describeTips(document);
 }
 const hot = window.claude && window.claude.hot;
 if (hot) hot.snapshot(snap);
@@ -1590,12 +1667,12 @@ if (typeof self !== 'undefined' && typeof importScripts === 'function') {
         const frs = f ? new FileReaderSync() : null, readAt = f ? (o, n) => new Uint8Array(frs.readAsArrayBuffer(f.slice(o, o + n))) : null;
         const head = f ? readAt(0, Math.min(f.size, 64)) : null;
         if (f && head[0] === 0x01 && head[1] === 0xa1) {
-          // Thermo .raw: read centroids only for MS1 scans inside a standard's RT window (+0.05 min);
+          // Thermo .raw: read centroids only for MS1 scans inside a standard's RT window (exactly the window qcStandard uses);
           // the TIC of every MS1 scan comes from the scan index, so the rest is never read.
           const raw = openThermo(readAt, f.size);
           const pol = i => want == null || raw.pol[i] === want || raw.pol[i] === -1;   // unknown polarity is kept
           const ms1 = i => raw.ms[i] === 1 || raw.ms[i] === 0;
-          const inWin = i => stdl.some(s => raw.idx.rt[i] >= s.t0 - 0.05 && raw.idx.rt[i] <= s.t1 + 0.05);
+          const inWin = i => stdl.some(s => raw.idx.rt[i] * 60 >= s.t0 * 60 && raw.idx.rt[i] * 60 <= s.t1 * 60);
           S = thermoStore(raw, readAt, q => self.postMessage({ id, progress: q }), i => pol(i) && inWin(i));
           const all = []; for (let i = 0; i < raw.nScans; i++) if (ms1(i)) { if (pol(i)) all.push(i); else nOther++; }
           rt = Float32Array.from(all, i => raw.idx.rt[i]); tic = Float32Array.from(all, i => raw.idx.tic[i]); nMS1 = all.length;
